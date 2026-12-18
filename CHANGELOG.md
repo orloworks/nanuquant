@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`entropic_var` returns the true infimum.** It searched z only in [0.01, 100], but on daily-scale returns the optimal z is about 1/volatility (around 120 at 2% volatility), so the bound clipped it and overstated EVaR by about 1.5%. It now bisects on the objective's derivative with no bounds on z. That is exact on any scale, never overflows, and returns the worst loss when `1 - confidence` is at most that loss's share of observations. The silent fallback to CVaR is gone.
+
 ## [0.4.0] - 2026-12-18
 
 ### Fixed

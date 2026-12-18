@@ -10,6 +10,7 @@ import math
 import numpy as np
 import polars as pl
 import pytest
+from scipy.special import logsumexp
 
 from nanuquant import cvar as _core_cvar
 from nanuquant import var as _core_var
@@ -163,9 +164,37 @@ class TestEntropicVaR:
         evar_95 = entropic_var(polars_returns, confidence=0.95)
         evar_99 = entropic_var(polars_returns, confidence=0.99)
 
-        # Allow for numerical optimization variance
-        assert evar_99 >= evar_95 * 0.9
-        assert evar_95 >= evar_90 * 0.9
+        assert evar_99 > evar_95 > evar_90
+
+    def test_normal_closed_form(self) -> None:
+        """For N(mu, sigma) losses EVaR is -mu + sigma*sqrt(-2 ln(1-conf)).
+
+        Daily-scale returns put the optimal z above 100, which a bounded search missed.
+        """
+        returns = pl.Series(np.random.default_rng(0).normal(0.0005, 0.02, 200_000))
+        expected = -0.0005 + 0.02 * np.sqrt(-2 * np.log(0.05))
+        assert entropic_var(returns) == pytest.approx(expected, rel=5e-3)
+
+    def test_is_the_infimum(self, polars_returns: pl.Series) -> None:
+        """No z on a fine grid beats the returned value."""
+        losses = -polars_returns.to_numpy()
+        zs = np.geomspace(1e-2, 1e5, 20_000)
+        grid = min((logsumexp(z * losses) - np.log(len(losses) * 0.05)) / z for z in zs)
+        assert entropic_var(polars_returns) <= grid + 1e-12
+        assert entropic_var(polars_returns) == pytest.approx(grid, rel=1e-6)
+
+    def test_small_sample_is_the_worst_loss(self) -> None:
+        """With 1-conf <= 1/n the infimum is the largest loss."""
+        returns = pl.Series([0.01, -0.02, 0.03, -0.05, 0.0, 0.01, -0.01, 0.02, -0.03, 0.04])
+        assert _entropic_var(returns, 0.95) == -0.05
+
+    def test_constant_series(self) -> None:
+        assert _entropic_var(pl.Series([0.01] * 10), 0.95) == 0.01
+
+    def test_large_returns_do_not_overflow(self) -> None:
+        """Pinned in nanuquant-ts as well."""
+        returns = pl.Series([30.0, -0.9, 25.0, -0.4, 0.2, 0.1, -0.2, 0.6, 40.0, -0.8])
+        assert _entropic_var(returns, 0.8) == pytest.approx(-0.8616675541462259, rel=1e-12)
 
     def test_evar_greater_than_cvar(self) -> None:
         """EVaR should be greater than or equal to CVaR."""

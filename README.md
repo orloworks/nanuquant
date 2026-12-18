@@ -22,7 +22,7 @@ In Inuktitut, the language of the Inuit people, **"nanuq"** means **polar bear**
 
 ## Why NanuQuant?
 
-NanuQuant is a QuantStats replacement built natively on Polars: the same metric names and the same numbers (pinned at rtol 1e-9), with a ~30x median speedup, zero Pandas dependency in production, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries. Pass a Polars Series instead of a Pandas one and use `periods_per_year` where QuantStats takes `periods`.
+NanuQuant is a drop-in replacement for the QuantStats `stats` API, built natively on Polars: change `import quantstats as qs` to `import nanuquant as qs` and `qs.stats.sharpe(returns)` keeps working on the same pandas Series, with the same arguments and the same numbers (pinned at rtol 1e-9), only ~30x faster. Zero Pandas dependency in production, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries.
 
 Need it outside Python? [**nanuquant-ts**](https://www.npmjs.com/package/nanuquant-ts) is the TypeScript port (`npm install nanuquant-ts`): zero dependencies, the same numbers, and it runs anywhere JavaScript does: Node 18+, Bun, Deno, browsers and Cloudflare Workers.
 
@@ -100,6 +100,22 @@ pip install nanuquant[dev]
 # Everything
 pip install nanuquant[all]
 ```
+
+---
+
+## Coming from QuantStats
+
+```python
+import nanuquant as qs            # was: import quantstats as qs
+
+qs.stats.sharpe(returns)          # pandas Series or DataFrame, as before
+qs.stats.sortino(returns, rf=0.04, periods=252)
+qs.stats.greeks(returns, benchmark)["beta"]
+
+qs.extend_pandas()                # returns.sharpe(), returns.max_drawdown(), ...
+```
+
+`nanuquant.stats` has QuantStats' function names, argument names and defaults for its 58 return-based metrics, and accepts pandas, Polars, numpy or a list. The numbers are QuantStats' except for the [known differences](#known-differences-from-quantstats). Not covered: `qs.plots`, `qs.reports` (see `nanuquant.generate_html_report`), `aggregate=` resampling and benchmark tickers; an argument nanuquant does not implement raises `NotImplementedError` rather than being ignored. New code can use the Polars-native API below directly.
 
 ---
 

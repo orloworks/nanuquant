@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`nanuquant.stats`: QuantStats-compatible API.** `import nanuquant as qs` then `qs.stats.sharpe(returns)` works on pandas Series and DataFrames (column by column) as well as Polars, numpy and lists, with QuantStats' function names, argument names and defaults (`rf`, `periods=252`, `annualize`, `smart`, `sigma`, `confidence`...). `rf` is converted to a per-period rate the QuantStats way. Series results come back on the input's index. `nanuquant.extend_pandas()` adds the functions as pandas methods. Unsupported arguments (`aggregate`, a non-default `cutoff`, `rf` where nanuquant has no risk-free adjustment) raise `NotImplementedError`. Pinned against quantstats_lumi at rtol 1e-9 in `tests/test_stats_compat.py`.
+
+## [0.4.2] - 2026-12-18
+
+### Added
+
 - `benchmarks/run_benchmarks.py --ts-repo <path>` adds a nanuquant-ts (TypeScript port) column to the performance and accuracy tables; `docs/benchmarks.md` regenerated with it.
 
 ### Changed

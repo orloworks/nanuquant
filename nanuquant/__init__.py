@@ -150,8 +150,17 @@ from nanuquant.trades import (
     trades_to_returns,
 )
 
+# QuantStats-compatible API (`import nanuquant as qs; qs.stats.sharpe(pandas_series)`).
+# Imported last: it wraps the functions above.
+# isort: split
+from nanuquant import stats
+from nanuquant.stats import extend_pandas
+
 __all__ = [
     "__version__",
+    # QuantStats-compatible API
+    "stats",
+    "extend_pandas",
     # Namespace plugins (registered automatically on import)
     "MetricsNamespace",
     "IndicatorsNamespace",

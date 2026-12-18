@@ -13,6 +13,7 @@ from nanuquant.institutional import (
     LedoitWolfResult,
     MCRResult,
     correlation_from_covariance,
+    holdings_returns,
     ledoit_wolf_covariance,
     marginal_contribution_to_risk,
     portfolio_volatility,
@@ -388,3 +389,51 @@ class TestSyntheticDataRecovery:
 
         # Shrinkage should be low
         assert result.shrinkage_intensity < 0.2
+
+
+class TestHoldingsReturns:
+    """Historical simulation of the current book."""
+
+    def test_weighted_sum_not_renormalised(self) -> None:
+        returns = pl.DataFrame({"A": [0.01, -0.02, 0.03], "B": [0.02, 0.01, -0.01]})
+        # 1.5x gross with a short: no renormalisation, so leverage shows up in the series
+        result = holdings_returns(returns, [1.0, -0.5])
+        assert result.to_list() == pytest.approx([0.0, -0.025, 0.035])
+
+    def test_vol_matches_portfolio_volatility(self) -> None:
+        """std of the simulated series is sqrt(w' S w) with the sample covariance."""
+        np.random.seed(42)
+        returns = pl.DataFrame(
+            {
+                "A": np.random.normal(0, 0.02, 300),
+                "B": np.random.normal(0, 0.015, 300),
+                "C": np.random.normal(0, 0.03, 300),
+            }
+        )
+        w = [0.6, -0.2, 0.5]
+        series = holdings_returns(returns, w)
+        expected = portfolio_volatility(returns, w, annualize=False)
+        assert series.std() == pytest.approx(expected, rel=1e-12)
+
+    def test_missing_held_asset_drops_row(self) -> None:
+        returns = pl.DataFrame({"A": [0.01, None, 0.03], "B": [0.02, 0.01, float("nan")]})
+        assert holdings_returns(returns, [0.5, 0.5]).len() == 1
+
+    def test_missing_unheld_asset_keeps_row(self) -> None:
+        """A recently listed asset you hold none of must not shorten the history."""
+        returns = pl.DataFrame({"A": [0.01, -0.02, 0.03], "New": [None, None, 0.05]})
+        assert holdings_returns(returns, [1.0, 0.0]).to_list() == [0.01, -0.02, 0.03]
+
+    def test_all_cash(self) -> None:
+        returns = pl.DataFrame({"A": [0.01, -0.02]})
+        assert holdings_returns(returns, [0.0]).to_list() == [0.0, 0.0]
+
+    def test_weight_count_mismatch(self) -> None:
+        returns = pl.DataFrame({"A": [0.01], "B": [0.02]})
+        with pytest.raises(ValueError, match="Weight count"):
+            holdings_returns(returns, [1.0])
+
+    def test_non_finite_weight(self) -> None:
+        returns = pl.DataFrame({"A": [0.01]})
+        with pytest.raises(ValueError, match="finite"):
+            holdings_returns(returns, [float("nan")])

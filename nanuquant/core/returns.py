@@ -42,14 +42,16 @@ def excess_returns(
     Returns
     -------
     pl.Series
-        Excess returns, same length as ``returns``. A period missing (null or NaN) on
-        either side is null, so the metrics that consume it drop it (point metrics) or
-        null its windows (rolling metrics).
+        Excess returns, same length as ``returns``. A missing (null or NaN) risk-free
+        value, a day the cash proxy didn't print, takes the prior period's value; leading
+        gaps take the first available one. A missing return stays null, so point metrics
+        drop it and rolling metrics null its windows.
 
     Raises
     ------
     MetricsError
-        If ``risk_free`` is a series whose length differs from ``returns``.
+        If ``risk_free`` is a series whose length differs from ``returns``, or that has
+        no values at all.
     TypeError
         If ``risk_free`` is neither a real number nor a ``pl.Series`` (e.g. a numpy array).
 
@@ -67,7 +69,11 @@ def excess_returns(
             raise MetricsError(
                 f"Risk-free series length ({len(risk_free)}) != returns length ({len(returns)})"
             )
-        return returns - validate_returns(risk_free, allow_empty=True, drop_nulls=False)
+        rf = to_float_series(validate_returns(risk_free, allow_empty=True, drop_nulls=False))
+        rf = rf.fill_nan(None).forward_fill().backward_fill()
+        if len(rf) and rf.null_count() == len(rf):
+            raise MetricsError("Risk-free series has no values")
+        return returns - rf
     # An array here would broadcast and be read as annual rates: only a scalar is a rate.
     if isinstance(risk_free, bool) or not isinstance(risk_free, numbers.Real):
         raise TypeError(

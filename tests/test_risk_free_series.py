@@ -40,13 +40,25 @@ class TestExcessReturns:
         out = nq.excess_returns(pl.Series([0.01, 0.02]), 0.0252, periods_per_year=252)
         assert out.to_list() == pytest.approx([0.0099, 0.0199], abs=1e-15)
 
-    def test_subtracts_a_series_with_missing_on_either_side(self) -> None:
+    def test_fills_rf_gaps_and_keeps_missing_returns(self) -> None:
         out = nq.excess_returns(
-            pl.Series([0.01, float("nan"), 0.03, None]),
-            pl.Series([0.001, 0.001, float("nan"), 0.001]),
+            pl.Series([0.01, float("nan"), 0.03, None, 0.05]),
+            pl.Series([None, 0.002, float("nan"), 0.001, None]),
         )
-        assert out[0] == pytest.approx(0.009, abs=1e-15)
-        assert out[1:].null_count() == 3
+        assert out[0] == pytest.approx(0.008, abs=1e-15)  # leading gap: first value
+        assert out[2] == pytest.approx(0.028, abs=1e-15)  # NaN: prior value
+        assert out[4] == pytest.approx(0.049, abs=1e-15)  # null: prior value
+        assert out[1] is None and out[3] is None
+
+    def test_rejects_a_series_with_no_values(self) -> None:
+        with pytest.raises(MetricsError):
+            nq.excess_returns(pl.Series([0.01, 0.02]), pl.Series([None, float("nan")]))
+        assert (
+            nq.excess_returns(
+                pl.Series([], dtype=pl.Float64), pl.Series([], dtype=pl.Float64)
+            ).len()
+            == 0
+        )
 
     def test_rejects_a_series_of_the_wrong_length(self) -> None:
         with pytest.raises(MetricsError, match="length"):
@@ -84,10 +96,10 @@ class TestMetricsWithSeries:
     ) -> None:
         assert metric(returns, risk_free_rate=rf) == metric(excess, risk_free_rate=0.0)
 
-    def test_a_missing_rf_period_is_dropped(self, returns: pl.Series, rf: pl.Series) -> None:
-        keep = pl.Series([i != 10 for i in range(len(returns))])
+    def test_a_missing_rf_day_uses_the_prior_day(self, returns: pl.Series, rf: pl.Series) -> None:
+        filled = rf.clone().scatter(10, rf[9])
         assert nq.sharpe(returns, risk_free_rate=_with_null(rf, 10)) == nq.sharpe(
-            returns.filter(keep), risk_free_rate=rf.filter(keep)
+            returns, risk_free_rate=filled
         )
 
     def test_rolling_stays_positional(
@@ -98,11 +110,10 @@ class TestMetricsWithSeries:
             assert metric(returns, risk_free_rate=rf, rolling_period=w).equals(
                 metric(excess, rolling_period=w)
             )
-            out = metric(returns, risk_free_rate=_with_null(rf, 30), rolling_period=w)
-            assert len(out) == len(returns)
-            null_at = out.is_null().arg_true().to_list()
-            # The first w-1 windows are incomplete; windows 30..49 contain the null rf day.
-            assert null_at == list(range(w - 1)) + list(range(30, 30 + w))
+            filled = rf.clone().scatter(30, rf[29])
+            assert metric(returns, risk_free_rate=_with_null(rf, 30), rolling_period=w).equals(
+                metric(returns, risk_free_rate=filled, rolling_period=w)
+            )
 
     def test_length_mismatch_raises(self, returns: pl.Series, rf: pl.Series) -> None:
         with pytest.raises(MetricsError):

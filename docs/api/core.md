@@ -39,9 +39,9 @@ nq.excess_returns(
 - `risk_free`: An annual rate (de-annualised as `rate / periods_per_year`), or the per-period returns of a cash proxy such as BIL or SGOV, the same length as `returns`
 - `periods_per_year`: For de-annualising a rate; defaults to the config (252)
 
-**Returns:** Series the length of `returns`; a period missing on either side is null. Raises `MetricsError` if a series `risk_free` has a different length.
+**Returns:** Series the length of `returns`. A missing risk-free value (null or NaN, a day the cash proxy didn't print) takes the prior period's value, and leading gaps take the first available one; a missing return stays null. Raises `MetricsError` if a series `risk_free` has a different length or no values.
 
-`sharpe`, `sortino`, `omega`, `rolling_sharpe` and `rolling_sortino` accept the same series as `risk_free_rate` and subtract it first: point metrics then drop missing periods, rolling metrics null every window that contains one. `treynor_ratio` and `ulcer_performance_index` take a rate only (they apply it once to an annual figure); for a series, pass `nq.excess_returns(returns, bil)` with `risk_free_rate=0`.
+`sharpe`, `sortino`, `omega`, `rolling_sharpe` and `rolling_sortino` accept the same series as `risk_free_rate` and subtract it first, filling its gaps as above. `treynor_ratio` and `ulcer_performance_index` take a rate only (they apply it once to an annual figure); for a series, pass `nq.excess_returns(returns, bil)` with `risk_free_rate=0`.
 
 **Example:**
 ```python

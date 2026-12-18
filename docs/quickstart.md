@@ -178,6 +178,11 @@ sharpe_rf5 = nq.sharpe(returns, risk_free_rate=0.05)
 
 print(f"Sharpe (RF=0%): {sharpe_rf0:.4f}")
 print(f"Sharpe (RF=5%): {sharpe_rf5:.4f}")
+
+# Or the actual cash yield: a T-bill ETF's daily returns, same dates as `returns`
+bil = pl.Series(bil_daily_returns)
+sharpe_bil = nq.sharpe(returns, risk_free_rate=bil)
+excess = nq.excess_returns(returns, bil)  # what the metric subtracts
 ```
 
 ## Handling Different Frequencies

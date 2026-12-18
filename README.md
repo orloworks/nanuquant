@@ -184,6 +184,11 @@ print(f"Sortino:      {nq.sortino(returns):.4f}")
 print(f"Max Drawdown: {nq.max_drawdown(returns):.4%}")
 print(f"Volatility:   {nq.volatility(returns):.4%}")
 print(f"Win Rate:     {nq.win_rate(returns):.2%}")
+
+# Risk-free: an annual rate, or a cash proxy's per-period returns (e.g. BIL daily)
+bil = pl.Series("bil", [0.0002, 0.0002, 0.0001, 0.0002, 0.0002, 0.0001])
+print(f"Sharpe vs 4%: {nq.sharpe(returns, risk_free_rate=0.04):.4f}")
+print(f"Sharpe vs BIL: {nq.sharpe(returns, risk_free_rate=bil):.4f}")
 ```
 
 ### Polars Namespace Integration
@@ -275,7 +280,7 @@ NanuQuant intentionally differs from QuantStats where we believe the alternative
 | **Benchmark alignment** (`nanuquant.stats`) | Benchmark aligned to the returns' dates; rows missing on either side are dropped | When the dates differ, the benchmark is back-filled onto the returns' dates, so its returns compound across the gap |
 | **CVaR** | Core `nq.cvar`: mean of returns below the parametric VaR (quantstats-lumi's estimator). `qs.stats.cvar`: QuantStats 0.0.86's normal expected shortfall, with `method="historical"` | 0.0.86: normal expected shortfall; lumi: as core |
 | **Exposure** | Exact share of non-zero periods | Rounded up to a whole percent |
-| **Risk-free rate** | Per period = `rf / periods` | `(1 + rf)^(1/periods) - 1`; about 1% apart on Sharpe at rf = 4% |
+| **Risk-free rate** | Per period = `rf / periods`; a series `risk_free_rate` is a cash proxy's per-period returns (BIL, SGOV), subtracted as is | `(1 + rf)^(1/periods) - 1`; about 1% apart on Sharpe at rf = 4%. A series `rf` is annual rates by date (`qs.stats` follows QuantStats here) |
 | **Rolling metrics** | Annualize with `periods_per_year` (252), like the core metrics | quantstats-lumi defaults to 365; pass `periods_per_year=365` to reproduce. QuantStats 0.0.86 uses 252 |
 | **Omega** | QuantStats' formula; +inf with no losses | quantstats-lumi's `omega` fails on a Series |
 | **Kelly criterion** | -inf with no winning periods, 0 with no non-zero periods | NaN |

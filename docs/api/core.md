@@ -21,6 +21,37 @@ This document covers the core metrics modules in NanuQuant.
 
 Module: `nanuquant.core.returns`
 
+### excess_returns
+
+Returns minus the risk-free return, period by period.
+
+```python
+nq.excess_returns(
+    returns: pl.Series,
+    risk_free: float | pl.Series = 0.0,  # nq.RiskFree
+    *,
+    periods_per_year: int | None = None
+) -> pl.Series
+```
+
+**Parameters:**
+- `returns`: Series of period returns
+- `risk_free`: An annual rate (de-annualised as `rate / periods_per_year`), or the per-period returns of a cash proxy such as BIL or SGOV, the same length as `returns`
+- `periods_per_year`: For de-annualising a rate; defaults to the config (252)
+
+**Returns:** Series the length of `returns`; a period missing on either side is null. Raises `MetricsError` if a series `risk_free` has a different length.
+
+`sharpe`, `sortino`, `omega`, `rolling_sharpe` and `rolling_sortino` accept the same series as `risk_free_rate` and subtract it first: point metrics then drop missing periods, rolling metrics null every window that contains one. `treynor_ratio` and `ulcer_performance_index` take a rate only (they apply it once to an annual figure); for a series, pass `nq.excess_returns(returns, bil)` with `risk_free_rate=0`.
+
+**Example:**
+```python
+bil = pl.Series(bil_daily_returns)  # same dates as returns
+nq.sharpe(returns, risk_free_rate=bil)
+nq.sharpe(returns, risk_free_rate=0.05)  # a flat 5% a year
+```
+
+---
+
 ### comp
 
 Calculate the total compounded return.
@@ -359,17 +390,17 @@ Sharpe Ratio - excess return per unit of total risk.
 ```python
 nq.sharpe(
     returns: pl.Series,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | pl.Series = 0.0,
     periods_per_year: int = 252
 ) -> float
 ```
 
 **Parameters:**
 - `returns`: Series of period returns
-- `risk_free_rate`: Annualized risk-free rate
+- `risk_free_rate`: Annualized risk-free rate, or a cash proxy's per-period returns (see [excess_returns](#excess_returns))
 - `periods_per_year`: Annualization factor
 
-**Returns:** Sharpe ratio
+**Returns:** Sharpe ratio: mean over sample std of the excess returns, times `sqrt(periods_per_year)`
 
 **Note:** The Sharpe ratio assumes normally distributed returns. For non-normal returns, consider using adjusted measures.
 
@@ -382,7 +413,7 @@ Sortino Ratio - excess return per unit of downside risk.
 ```python
 nq.sortino(
     returns: pl.Series,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | pl.Series = 0.0,
     mar: float = 0.0,
     periods_per_year: int = 252
 ) -> float
@@ -390,7 +421,7 @@ nq.sortino(
 
 **Parameters:**
 - `returns`: Series of period returns
-- `risk_free_rate`: Annualized risk-free rate
+- `risk_free_rate`: Annualized risk-free rate, or a cash proxy's per-period returns (see [excess_returns](#excess_returns))
 - `mar`: Minimum Acceptable Return
 - `periods_per_year`: Annualization factor
 
@@ -424,13 +455,15 @@ Omega Ratio - probability-weighted ratio of gains vs losses.
 ```python
 nq.omega(
     returns: pl.Series,
-    threshold: float = 0.0
+    threshold: float = 0.0,
+    risk_free_rate: float | pl.Series = 0.0
 ) -> float
 ```
 
 **Parameters:**
 - `returns`: Series of period returns
 - `threshold`: Return threshold (default 0)
+- `risk_free_rate`: Annualized risk-free rate, or a cash proxy's per-period returns (see [excess_returns](#excess_returns))
 
 **Returns:** Omega ratio (>1 indicates gains outweigh losses)
 
@@ -768,7 +801,7 @@ Rolling Sharpe ratio.
 nq.rolling_sharpe(
     returns: pl.Series,
     *,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | pl.Series = 0.0,
     rolling_period: int = 126,
     periods_per_year: int | None = None,
     annualize: bool = True
@@ -785,7 +818,7 @@ Rolling Sortino ratio.
 nq.rolling_sortino(
     returns: pl.Series,
     *,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | pl.Series = 0.0,
     rolling_period: int = 126,
     periods_per_year: int | None = None,
     annualize: bool = True

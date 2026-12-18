@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `benchmarks/run_benchmarks.py --ts-repo <path>` adds a nanuquant-ts (TypeScript port) column to the performance and accuracy tables; `docs/benchmarks.md` regenerated with it.
+
+### Changed
+
+- README: three-way performance table (NanuQuant, nanuquant-ts, QuantStats), links to nanuquant-ts, and docs links pointed at the repo's markdown (the docs site was offline).
+
 ## [0.4.1] - 2026-12-18
 
 ### Fixed

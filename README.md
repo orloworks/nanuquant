@@ -3,7 +3,7 @@
 ### Institutional quantitative analytics at Polars speed.
 
 [![PyPI](https://img.shields.io/pypi/v/nanuquant)](https://pypi.org/project/nanuquant/)
-[![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](https://launchstack-dev.github.io/nanuquant/)
+[![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](docs/index.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![CI](https://github.com/launchstack-dev/nanuquant/actions/workflows/ci.yml/badge.svg)](https://github.com/launchstack-dev/nanuquant/actions/workflows/ci.yml)
@@ -22,23 +22,25 @@ In Inuktitut, the language of the Inuit people, **"nanuq"** means **polar bear**
 
 ## Why NanuQuant?
 
-NanuQuant is a drop-in QuantStats replacement built natively on Polars. Zero Pandas dependency in production, a 33x median speedup, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries.
+NanuQuant is a QuantStats replacement built natively on Polars: the same metric names and the same numbers (pinned at rtol 1e-9), with a ~30x median speedup, zero Pandas dependency in production, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries. Pass a Polars Series instead of a Pandas one and use `periods_per_year` where QuantStats takes `periods`.
 
-### Performance: 33x Median Speedup Over QuantStats
+Need it outside Python? [**nanuquant-ts**](https://www.npmjs.com/package/nanuquant-ts) is the TypeScript port (`npm install nanuquant-ts`): zero dependencies, the same numbers, and it runs anywhere JavaScript does: Node 18+, Bun, Deno, browsers and Cloudflare Workers.
+
+### Performance: ~30x Median Speedup Over QuantStats
 
 Benchmarked on 24 metrics on real market data (SPY, 8,298 observations):
 
-| Metric | NanuQuant | QuantStats | Speedup |
-|--------|----------:|----------:|--------:|
-| avg_return | 0.010 ms | 0.471 ms | **45x** |
-| win_rate | 0.011 ms | 0.560 ms | **50x** |
-| kelly_criterion | 0.038 ms | 2.453 ms | **64x** |
-| sharpe | 0.011 ms | 0.370 ms | **33x** |
-| sortino | 0.156 ms | 0.547 ms | **4x** |
-| max_drawdown | 0.267 ms | 0.639 ms | **2x** |
-| gain_to_pain | 0.011 ms | 1.300 ms | **119x** |
+| Metric | NanuQuant | nanuquant-ts | QuantStats | NanuQuant speedup | nanuquant-ts speedup |
+|--------|----------:|-------------:|-----------:|------------------:|---------------------:|
+| avg_return | 0.011 ms | 0.038 ms | 0.400 ms | **36x** | **11x** |
+| volatility | 0.007 ms | 0.021 ms | 0.308 ms | **43x** | **15x** |
+| sharpe | 0.011 ms | 0.050 ms | 0.326 ms | **31x** | **7x** |
+| sortino | 0.084 ms | 0.239 ms | 0.439 ms | **5x** | **2x** |
+| max_drawdown | 0.208 ms | 0.164 ms | 0.511 ms | **2.5x** | **3x** |
+| kelly_criterion | 0.038 ms | 0.382 ms | 2.002 ms | **53x** | **5x** |
+| gain_to_pain | 0.011 ms | 0.117 ms | 0.751 ms | **68x** | **6x** |
 
-> Median **33x** across the 24 metrics, from 1.3x (kurtosis) to 119x. Timings vary by hardware; see the [full benchmark results](https://launchstack-dev.github.io/nanuquant/benchmarks/).
+> Median across the 24 metrics: NanuQuant **30x** faster than QuantStats (2x to 105x), nanuquant-ts **5x** (27x on 1,000 periods). Apple M1 Pro; Python 3.11 with Polars 1.37, Node 26. Timings vary by hardware; see the [full benchmark results](docs/benchmarks.md), and `python benchmarks/run_benchmarks.py --ts-repo <path>` to include the TypeScript port.
 
 ### Calculation Accuracy: Verified Against QuantStats
 
@@ -215,15 +217,16 @@ NanuQuant intentionally differs from QuantStats where we believe the alternative
 
 | Document | Description |
 |----------|-------------|
-| [Installation](https://launchstack-dev.github.io/nanuquant/installation/) | Setup and configuration |
-| [Quick Start](https://launchstack-dev.github.io/nanuquant/quickstart/) | Get started in minutes |
-| [Core API](https://launchstack-dev.github.io/nanuquant/api/core/) | Returns, risk, performance metrics |
-| [Advanced API](https://launchstack-dev.github.io/nanuquant/api/advanced/) | Trading system metrics |
-| [Institutional API](https://launchstack-dev.github.io/nanuquant/api/institutional/) | PSR, DSR, GARCH, VaR extensions |
-| [Indicators API](https://launchstack-dev.github.io/nanuquant/api/indicators/) | Price indicators as Polars expressions |
-| [Benchmarks](https://launchstack-dev.github.io/nanuquant/benchmarks/) | Performance and accuracy vs QuantStats |
-| [Mathematics](https://launchstack-dev.github.io/nanuquant/mathematics/) | Formulas and theory |
-| [Testing](https://launchstack-dev.github.io/nanuquant/testing/) | Validation methodology |
+| [Installation](docs/installation.md) | Setup and configuration |
+| [Quick Start](docs/quickstart.md) | Get started in minutes |
+| [Core API](docs/api/core.md) | Returns, risk, performance metrics |
+| [Advanced API](docs/api/advanced.md) | Trading system metrics |
+| [Institutional API](docs/api/institutional.md) | PSR, DSR, GARCH, VaR extensions |
+| [Indicators API](docs/api/indicators.md) | Price indicators as Polars expressions |
+| [Benchmarks](docs/benchmarks.md) | Performance and accuracy vs QuantStats |
+| [Mathematics](docs/mathematics.md) | Formulas and theory |
+| [Testing](docs/testing.md) | Validation methodology |
+| [nanuquant-ts](https://www.npmjs.com/package/nanuquant-ts) | TypeScript port for Node, Bun, Deno, browsers and Cloudflare Workers |
 
 ---
 

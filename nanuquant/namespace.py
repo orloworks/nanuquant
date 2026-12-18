@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
+from nanuquant.types import RiskFree
+
 if TYPE_CHECKING:
     pass
 
@@ -184,7 +186,7 @@ class MetricsNamespace:
     # Performance Metrics
     # =========================================================================
 
-    def sharpe(self, *, risk_free_rate: float = 0.0, periods_per_year: int = 252) -> pl.Expr:
+    def sharpe(self, *, risk_free_rate: RiskFree = 0.0, periods_per_year: int = 252) -> pl.Expr:
         """Calculate Sharpe ratio."""
         from nanuquant.core import sharpe
 
@@ -192,7 +194,7 @@ class MetricsNamespace:
             sharpe, risk_free_rate=risk_free_rate, periods_per_year=periods_per_year
         )
 
-    def sortino(self, *, risk_free_rate: float = 0.0, periods_per_year: int = 252) -> pl.Expr:
+    def sortino(self, *, risk_free_rate: RiskFree = 0.0, periods_per_year: int = 252) -> pl.Expr:
         """Calculate Sortino ratio."""
         from nanuquant.core import sortino
 
@@ -210,7 +212,7 @@ class MetricsNamespace:
         self,
         *,
         threshold: float = 0.0,
-        risk_free_rate: float = 0.0,
+        risk_free_rate: RiskFree = 0.0,
         periods_per_year: int = 252,
     ) -> pl.Expr:
         """Calculate Omega ratio."""
@@ -332,7 +334,7 @@ class MetricsNamespace:
     def rolling_sharpe(
         self,
         *,
-        risk_free_rate: float = 0.0,
+        risk_free_rate: RiskFree = 0.0,
         rolling_period: int = 126,
         periods_per_year: int | None = None,
         annualize: bool = True,
@@ -341,8 +343,9 @@ class MetricsNamespace:
 
         Parameters
         ----------
-        risk_free_rate : float, default 0.0
-            Annualized risk-free rate.
+        risk_free_rate : float or pl.Series, default 0.0
+            Annualized risk-free rate, or a cash proxy's per-period returns, the same
+            length as the column.
         rolling_period : int, default 126
             Window size for rolling calculation.
         periods_per_year : int, optional
@@ -368,7 +371,7 @@ class MetricsNamespace:
     def rolling_sortino(
         self,
         *,
-        risk_free_rate: float = 0.0,
+        risk_free_rate: RiskFree = 0.0,
         rolling_period: int = 126,
         periods_per_year: int | None = None,
         annualize: bool = True,
@@ -377,8 +380,9 @@ class MetricsNamespace:
 
         Parameters
         ----------
-        risk_free_rate : float, default 0.0
-            Annualized risk-free rate.
+        risk_free_rate : float or pl.Series, default 0.0
+            Annualized risk-free rate, or a cash proxy's per-period returns, the same
+            length as the column.
         rolling_period : int, default 126
             Window size for rolling calculation.
         periods_per_year : int, optional

@@ -19,11 +19,13 @@ import math
 import polars as pl
 
 from nanuquant.config import get_config
+from nanuquant.core.returns import excess_returns
 from nanuquant.core.utils import (
     get_annualization_factor,
     to_float_series,
 )
 from nanuquant.core.validation import validate_benchmark_match, validate_returns
+from nanuquant.types import RiskFree
 
 
 def _mask_pair(returns: pl.Series, benchmark: pl.Series) -> tuple[pl.Series, pl.Series]:
@@ -100,7 +102,7 @@ def rolling_volatility(
 def rolling_sharpe(
     returns: pl.Series,
     *,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: RiskFree = 0.0,
     rolling_period: int = 126,
     periods_per_year: int | None = None,
     annualize: bool = True,
@@ -113,8 +115,10 @@ def rolling_sharpe(
     ----------
     returns : pl.Series
         Period returns.
-    risk_free_rate : float, default 0.0
-        Annualized risk-free rate.
+    risk_free_rate : float or pl.Series, default 0.0
+        Annualized risk-free rate, or a cash proxy's per-period returns aligned with
+        ``returns`` (see :func:`nanuquant.excess_returns`); a missing value nulls every
+        window that contains it.
     rolling_period : int, default 126
         Window size for rolling calculation.
     periods_per_year : int, optional
@@ -136,27 +140,18 @@ def rolling_sharpe(
     shape: (250,)
     ...
     """
-    returns = validate_returns(returns, allow_empty=True, drop_nulls=False)
-    if returns.is_empty() or len(returns) < rolling_period:
-        return pl.Series("rolling_sharpe", [None] * len(returns), dtype=pl.Float64)
-
-    returns = to_float_series(returns)
+    excess = excess_returns(returns, risk_free_rate, periods_per_year=periods_per_year)
+    if excess.is_empty() or len(excess) < rolling_period:
+        return pl.Series("rolling_sharpe", [None] * len(excess), dtype=pl.Float64)
 
     ppy = periods_per_year or get_config().periods_per_year
 
     ann_factor = get_annualization_factor(periods_per_year=ppy)
 
-    # Convert annual risk-free to per-period
-    rf_per_period = risk_free_rate / ann_factor
-
-    # Excess returns
-    excess_returns = returns - rf_per_period
-
-    # Rolling mean of excess returns
-    rolling_mean = excess_returns.rolling_mean(window_size=rolling_period)
-
-    # Rolling std of returns (use original returns, not excess, like QuantStats)
-    rolling_std = returns.rolling_std(window_size=rolling_period, ddof=1)
+    # Rolling mean and std of excess returns, like QuantStats; for a constant rate the
+    # std equals that of the raw returns.
+    rolling_mean = excess.rolling_mean(window_size=rolling_period)
+    rolling_std = excess.rolling_std(window_size=rolling_period, ddof=1)
 
     # Sharpe = mean_excess / std_returns
     # Annualize: multiply by sqrt(ann_factor)
@@ -171,7 +166,7 @@ def rolling_sharpe(
 def rolling_sortino(
     returns: pl.Series,
     *,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: RiskFree = 0.0,
     rolling_period: int = 126,
     periods_per_year: int | None = None,
     annualize: bool = True,
@@ -187,8 +182,10 @@ def rolling_sortino(
     ----------
     returns : pl.Series
         Period returns.
-    risk_free_rate : float, default 0.0
-        Annualized risk-free rate.
+    risk_free_rate : float or pl.Series, default 0.0
+        Annualized risk-free rate, or a cash proxy's per-period returns aligned with
+        ``returns`` (see :func:`nanuquant.excess_returns`); a missing value nulls every
+        window that contains it.
     rolling_period : int, default 126
         Window size for rolling calculation.
     periods_per_year : int, optional
@@ -215,21 +212,13 @@ def rolling_sortino(
     shape: (250,)
     ...
     """
-    returns = validate_returns(returns, allow_empty=True, drop_nulls=False)
-    if returns.is_empty() or len(returns) < rolling_period:
-        return pl.Series("rolling_sortino", [None] * len(returns), dtype=pl.Float64)
-
-    returns = to_float_series(returns)
+    adjusted = excess_returns(returns, risk_free_rate, periods_per_year=periods_per_year)
+    if adjusted.is_empty() or len(adjusted) < rolling_period:
+        return pl.Series("rolling_sortino", [None] * len(adjusted), dtype=pl.Float64)
 
     ppy = periods_per_year or get_config().periods_per_year
 
     ann_factor = get_annualization_factor(periods_per_year=ppy)
-
-    # Convert annual risk-free to per-period
-    rf_per_period = risk_free_rate / ann_factor
-
-    # Adjust returns for risk-free rate
-    adjusted = returns - rf_per_period
 
     # Rolling mean of adjusted returns
     rolling_mean = adjusted.rolling_mean(window_size=rolling_period)

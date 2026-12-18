@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-18
+
+### Added
+
+- **Risk-free as a per-period series.** `sharpe`, `sortino`, `omega`, `rolling_sharpe` and `rolling_sortino` (and their `.metrics` namespace forms) accept `risk_free_rate` as a `pl.Series` of a cash proxy's per-period returns (e.g. BIL or SGOV daily returns), aligned position by position with the returns, as well as the annual rate. A series of the wrong length raises `MetricsError`. The series is subtracted before missing values are handled, so a missing risk-free period is dropped by point metrics and nulls every rolling window that contains it. `treynor_ratio` and `ulcer_performance_index` stay rate-only (they apply the rate once to an annual figure); pass `excess_returns(returns, series)` with `risk_free_rate=0` instead.
+- **`nanuquant.excess_returns(returns, risk_free=0.0, *, periods_per_year=None)`**: returns minus the risk-free return per period; a rate is de-annualised as `rate / periods_per_year`.
+- **`nanuquant.RiskFree`** type alias (`float | pl.Series`).
+- `nanuquant.stats` `sharpe`, `sortino`, `smart_sharpe`, `smart_sortino`, `adjusted_sortino` and `omega` accept `rf` as a series the way QuantStats does: annual rates by date (a pandas series is aligned on the returns' dates, gaps carried forward), each de-annualised as `(1 + rf) ** (1 / periods) - 1`. Matches QuantStats 0.0.86 at rtol 1e-9.
+
+### Changed
+
+- **The Sharpe ratio divides by the standard deviation of the excess returns** (point and rolling), as QuantStats and Crescendo do. For a float rate this equals the standard deviation of the raw returns, so float results are unchanged (to the last few ulps).
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

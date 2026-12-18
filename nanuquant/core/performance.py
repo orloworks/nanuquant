@@ -10,7 +10,7 @@ import math
 import polars as pl
 
 from nanuquant.config import get_config
-from nanuquant.core.returns import cagr, comp, payoff_ratio, win_rate
+from nanuquant.core.returns import cagr, comp, excess_returns, payoff_ratio, win_rate
 from nanuquant.core.risk import (
     max_drawdown,
     ulcer_index,
@@ -21,12 +21,13 @@ from nanuquant.core.utils import (
     to_float_series,
 )
 from nanuquant.core.validation import align_pair, validate_returns
+from nanuquant.types import RiskFree
 
 
 def sharpe(
     returns: pl.Series,
     *,
-    risk_free_rate: float | None = None,
+    risk_free_rate: RiskFree | None = None,
     periods_per_year: int | None = None,
 ) -> float:
     """Calculate the Sharpe ratio.
@@ -35,8 +36,9 @@ def sharpe(
     ----------
     returns : pl.Series
         Period returns.
-    risk_free_rate : float, optional
-        Annualized risk-free rate. If None, uses config default.
+    risk_free_rate : float or pl.Series, optional
+        Annualized risk-free rate, or a cash proxy's per-period returns aligned with
+        ``returns`` (see :func:`excess_returns`). If None, uses config default.
     periods_per_year : int, optional
         Periods per year for annualization.
 
@@ -47,7 +49,9 @@ def sharpe(
 
     Notes
     -----
-    Formula: (mean(returns) - rf_per_period) * sqrt(periods) / std(returns)
+    Formula: mean(excess) * sqrt(periods) / std(excess), with
+    ``excess = excess_returns(returns, risk_free_rate)``. For a constant rate
+    std(excess) equals std(returns).
 
     Examples
     --------
@@ -56,26 +60,19 @@ def sharpe(
     >>> sharpe(returns, risk_free_rate=0.0, periods_per_year=252)
     11.03...
     """
-    returns = validate_returns(returns)
-    if returns.is_empty():
-        return 0.0
-
-    returns = to_float_series(returns)
     config = get_config()
-
     rf = risk_free_rate if risk_free_rate is not None else config.risk_free_rate
     ann_factor = get_annualization_factor(
         periods_per_year=periods_per_year or config.periods_per_year
     )
 
-    # Convert annual risk-free to per-period
-    rf_per_period = rf / ann_factor
+    # Subtract before dropping missing values, so a series rf stays aligned.
+    excess = validate_returns(excess_returns(returns, rf, periods_per_year=periods_per_year))
+    if excess.is_empty():
+        return 0.0
 
-    # Excess returns
-    excess_returns = returns - rf_per_period
-
-    mean_excess = excess_returns.mean()
-    std_returns = returns.std(ddof=config.ddof)
+    mean_excess = excess.mean()
+    std_returns = excess.std(ddof=config.ddof)
 
     if mean_excess is None or std_returns is None or std_returns == 0:
         return 0.0
@@ -89,7 +86,7 @@ def sharpe(
 def sortino(
     returns: pl.Series,
     *,
-    risk_free_rate: float | None = None,
+    risk_free_rate: RiskFree | None = None,
     periods_per_year: int | None = None,
 ) -> float:
     """Calculate the Sortino ratio.
@@ -100,8 +97,9 @@ def sortino(
     ----------
     returns : pl.Series
         Period returns.
-    risk_free_rate : float, optional
-        Annualized risk-free rate. If None, uses config default.
+    risk_free_rate : float or pl.Series, optional
+        Annualized risk-free rate, or a cash proxy's per-period returns aligned with
+        ``returns`` (see :func:`excess_returns`). If None, uses config default.
     periods_per_year : int, optional
         Periods per year for annualization.
 
@@ -123,23 +121,18 @@ def sortino(
     >>> sortino(returns, risk_free_rate=0.0, periods_per_year=252)
     28.39...
     """
-    returns = validate_returns(returns)
-    if returns.is_empty():
-        return 0.0
-
-    returns = to_float_series(returns)
     config = get_config()
-
     rf = risk_free_rate if risk_free_rate is not None else config.risk_free_rate
     ann_factor = get_annualization_factor(
         periods_per_year=periods_per_year or config.periods_per_year
     )
 
-    # Convert annual risk-free to per-period
-    rf_per_period = rf / ann_factor
-
-    # Adjust returns for risk-free rate
-    adjusted_returns = returns - rf_per_period
+    # Subtract before dropping missing values, so a series rf stays aligned.
+    adjusted_returns = validate_returns(
+        excess_returns(returns, rf, periods_per_year=periods_per_year)
+    )
+    if adjusted_returns.is_empty():
+        return 0.0
 
     # Calculate downside deviation (non-annualized)
     # Formula: sqrt(sum(negative_returns^2) / n)
@@ -221,7 +214,7 @@ def omega(
     returns: pl.Series,
     *,
     threshold: float = 0.0,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: RiskFree = 0.0,
     periods_per_year: int | None = None,
 ) -> float:
     """Calculate the Omega ratio.
@@ -234,8 +227,9 @@ def omega(
         Period returns.
     threshold : float, default 0.0
         Required return (annualized).
-    risk_free_rate : float, default 0.0
-        Risk-free rate (annualized) - used to adjust returns.
+    risk_free_rate : float or pl.Series, default 0.0
+        Risk-free rate (annualized), or a cash proxy's per-period returns aligned with
+        ``returns`` (see :func:`excess_returns`) - used to adjust returns.
     periods_per_year : int, optional
         Periods per year for threshold conversion.
 
@@ -256,22 +250,20 @@ def omega(
     >>> omega(returns, threshold=0.0)
     2.0
     """
-    returns = validate_returns(returns)
-    if len(returns) < 2:
+    # Subtract before dropping missing values, so a series rf stays aligned.
+    adjusted_returns = validate_returns(
+        excess_returns(returns, risk_free_rate, periods_per_year=periods_per_year)
+    )
+    if len(adjusted_returns) < 2:
         return float("nan")
 
     if threshold <= -1:
         return float("nan")
 
-    returns = to_float_series(returns)
     config = get_config()
     ann_factor = get_annualization_factor(
         periods_per_year=periods_per_year or config.periods_per_year
     )
-
-    # Adjust returns for risk-free rate
-    rf_per_period = risk_free_rate / ann_factor
-    adjusted_returns = returns - rf_per_period
 
     # Convert annualized threshold to per-period (QuantStats formula)
     if ann_factor == 1:
@@ -352,7 +344,9 @@ def ulcer_performance_index(
     returns : pl.Series
         Period returns.
     risk_free_rate : float, optional
-        Risk-free rate (used as flat adjustment).
+        Risk-free rate (used as flat adjustment). A rate only: it is applied once to
+        the total return. For a cash proxy's returns, pass
+        ``excess_returns(returns, series)`` with ``risk_free_rate=0``.
 
     Returns
     -------
@@ -806,7 +800,9 @@ def treynor_ratio(
     benchmark : pl.Series
         Benchmark period returns.
     risk_free_rate : float, optional
-        Annualized risk-free rate.
+        Annualized risk-free rate. A rate only: it is applied once to the CAGR. For a
+        cash proxy's returns, pass ``excess_returns(returns, series)`` with
+        ``risk_free_rate=0``.
     periods_per_year : int, optional
         Periods per year for annualization.
 

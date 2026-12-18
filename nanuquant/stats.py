@@ -26,8 +26,12 @@ value below 0 and some above 1 is read as prices. Here such a series raises ``Va
 instead; wrap it as :class:`Prices`, or as :class:`Returns` if it really is returns.
 
 ``rf`` is the annual risk-free rate, converted to a per-period rate the QuantStats way,
-``(1 + rf) ** (1 / periods) - 1``. Arguments nanuquant does not implement
-(``aggregate``, a non-default ``cutoff``, ``rf`` on a metric that ignores it) raise
+``(1 + rf) ** (1 / periods) - 1``. As in QuantStats, ``sharpe``, ``sortino`` (and their
+smart and adjusted forms) and ``omega`` also take ``rf`` as a series of annual rates, one
+per period (a pandas series is aligned on the returns' dates, gaps carried forward), each
+converted the same way. For a cash proxy's per-period returns (BIL, SGOV) use the core
+API, ``nanuquant.sharpe(returns, risk_free_rate=bil_returns)``. Arguments nanuquant does
+not implement (``aggregate``, a non-default ``cutoff``, ``rf`` on a metric that ignores it) raise
 ``NotImplementedError`` instead of being silently ignored.
 """
 
@@ -223,9 +227,23 @@ def _rf(rf: float, periods: float) -> float:
     return periods * ((1 + rf) ** (1 / periods) - 1) if rf else 0.0
 
 
+def _excess(returns: Any, rf: Any, periods: float) -> tuple[pl.Series, float]:
+    """Returns and the annual rate to hand to a core metric.
+
+    A series ``rf`` is QuantStats' time-varying annual rate: aligned on the returns'
+    dates (gaps take the last rate), de-annualised per period and subtracted here.
+    """
+    if np.ndim(rf) == 0:
+        return _series(returns), _rf(rf, periods)
+    if _is_pandas(rf) and _is_pandas(returns):
+        rf = rf.reindex(returns.index).ffill().bfill().fillna(0.0)
+    per_period = (1 + _series(rf)) ** (1 / periods) - 1
+    return nq.excess_returns(_series(returns), per_period), 0.0
+
+
 def _unsupported(**args: Any) -> None:
     for name, value in args.items():
-        if value:
+        if np.ndim(value) or value:  # a series is unsupported too, whatever its truthiness
             raise NotImplementedError(f"nanuquant.stats does not support {name}={value!r}")
 
 
@@ -337,13 +355,14 @@ def _ratio(
     @_columnwise
     def fn(
         returns: Any,
-        rf: float = 0.0,
+        rf: Any = 0.0,
         periods: int = 252,
         annualize: bool = True,
         smart: bool = False,
     ) -> float:
         chosen = smart_metric if smart and smart_metric else metric
-        value = chosen(_series(returns), risk_free_rate=_rf(rf, periods), periods_per_year=periods)
+        series, rate = _excess(returns, rf, periods)
+        value = chosen(series, risk_free_rate=rate, periods_per_year=periods)
         return value if annualize else value / math.sqrt(periods)
 
     fn.__name__ = fn.__qualname__ = metric.__name__
@@ -363,12 +382,12 @@ sortino = _ratio(nq.sortino, nq.smart_sortino)
 adjusted_sortino = _ratio(nq.adjusted_sortino, _adjusted_smart)
 
 
-def smart_sharpe(returns: Any, rf: float = 0.0, periods: int = 252, annualize: bool = True) -> Any:
+def smart_sharpe(returns: Any, rf: Any = 0.0, periods: int = 252, annualize: bool = True) -> Any:
     """QuantStats-compatible :func:`nanuquant.smart_sharpe`."""
     return sharpe(returns, rf, periods, annualize, smart=True)
 
 
-def smart_sortino(returns: Any, rf: float = 0.0, periods: int = 252, annualize: bool = True) -> Any:
+def smart_sortino(returns: Any, rf: Any = 0.0, periods: int = 252, annualize: bool = True) -> Any:
     """QuantStats-compatible :func:`nanuquant.smart_sortino`."""
     return sortino(returns, rf, periods, annualize, smart=True)
 
@@ -396,13 +415,11 @@ def rar(returns: Any, rf: float = 0.0, periods: int = 252, compounded: bool = Tr
 
 
 @_columnwise
-def omega(returns: Any, rf: float = 0.0, required_return: float = 0.0, periods: int = 252) -> float:
+def omega(returns: Any, rf: Any = 0.0, required_return: float = 0.0, periods: int = 252) -> float:
     """QuantStats-compatible :func:`nanuquant.omega`."""
+    series, rate = _excess(returns, rf, periods)
     return nq.omega(
-        _series(returns),
-        threshold=required_return,
-        risk_free_rate=_rf(rf, periods),
-        periods_per_year=periods,
+        series, threshold=required_return, risk_free_rate=rate, periods_per_year=periods
     )
 
 

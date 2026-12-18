@@ -49,6 +49,7 @@ from nanuquant.core.returns import (
     comp,
     consecutive_losses,
     consecutive_wins,
+    excess_returns,
     payoff_ratio,
     profit_factor,
     win_rate,
@@ -96,6 +97,7 @@ from nanuquant.core.validation import (
 
 __all__ = [
     # Returns
+    "excess_returns",
     "comp",
     "cagr",
     "avg_return",

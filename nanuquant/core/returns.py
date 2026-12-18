@@ -5,6 +5,8 @@ This module provides return-based metrics that match QuantStats output.
 
 from __future__ import annotations
 
+import numbers
+
 import polars as pl
 
 from nanuquant.config import get_config
@@ -14,6 +16,65 @@ from nanuquant.core.utils import (
     to_float_series,
 )
 from nanuquant.core.validation import validate_returns
+from nanuquant.exceptions import MetricsError
+from nanuquant.types import RiskFree
+
+
+def excess_returns(
+    returns: pl.Series,
+    risk_free: RiskFree = 0.0,
+    *,
+    periods_per_year: int | None = None,
+) -> pl.Series:
+    """Subtract the risk-free return from each period's return.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns.
+    risk_free : float or pl.Series, default 0.0
+        An annual rate, de-annualised as ``risk_free / periods_per_year``; or the
+        per-period returns of a cash proxy (e.g. BIL or SGOV daily returns), the same
+        length as ``returns`` and subtracted position by position.
+    periods_per_year : int, optional
+        Periods per year for de-annualising a rate. If None, uses config default.
+
+    Returns
+    -------
+    pl.Series
+        Excess returns, same length as ``returns``. A period missing (null or NaN) on
+        either side is null, so the metrics that consume it drop it (point metrics) or
+        null its windows (rolling metrics).
+
+    Raises
+    ------
+    MetricsError
+        If ``risk_free`` is a series whose length differs from ``returns``.
+    TypeError
+        If ``risk_free`` is neither a real number nor a ``pl.Series`` (e.g. a numpy array).
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> excess_returns(pl.Series([0.01, 0.02]), 0.0252, periods_per_year=252).to_list()
+    [0.0099, 0.0199]
+    >>> excess_returns(pl.Series([0.01, 0.02]), pl.Series([0.0002, 0.0001])).to_list()
+    [0.0098, 0.0199]
+    """
+    returns = to_float_series(validate_returns(returns, allow_empty=True, drop_nulls=False))
+    if isinstance(risk_free, pl.Series):
+        if len(risk_free) != len(returns):
+            raise MetricsError(
+                f"Risk-free series length ({len(risk_free)}) != returns length ({len(returns)})"
+            )
+        return returns - validate_returns(risk_free, allow_empty=True, drop_nulls=False)
+    # An array here would broadcast and be read as annual rates: only a scalar is a rate.
+    if isinstance(risk_free, bool) or not isinstance(risk_free, numbers.Real):
+        raise TypeError(
+            f"risk_free must be a float rate or a pl.Series, got {type(risk_free).__name__}"
+        )
+    ppy = periods_per_year or get_config().periods_per_year
+    return returns - risk_free / get_annualization_factor(periods_per_year=ppy)
 
 
 def comp(returns: pl.Series) -> float:

@@ -9,6 +9,10 @@ import polars as pl
 # Input types that can be used for returns data
 ReturnsInput = pl.Series | pl.Expr
 
+# Risk-free input: an annual rate (float), or the per-period returns of a cash proxy
+# (e.g. BIL or SGOV daily returns) aligned position by position with the returns.
+RiskFree = float | pl.Series
+
 # Supported frequency types for return data
 FrequencyType = Literal["D", "W", "M", "H", "min", "s"]
 

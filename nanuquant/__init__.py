@@ -71,6 +71,7 @@ from nanuquant.core import (
     downside_deviation,
     drawdown_details,
     equity_curve,
+    excess_returns,
     # Distribution
     expected_return,
     gain_to_pain_ratio,
@@ -149,6 +150,7 @@ from nanuquant.trades import (
     calculate_single_trade_return,
     trades_to_returns,
 )
+from nanuquant.types import RiskFree
 
 # QuantStats-compatible API (`import nanuquant as qs; qs.stats.sharpe(pandas_series)`).
 # Imported last: it wraps the functions above.
@@ -180,6 +182,8 @@ __all__ = [
     "BenchmarkMismatchError",
     "InvalidFrequencyError",
     # Returns
+    "RiskFree",
+    "excess_returns",
     "comp",
     "cagr",
     "avg_return",

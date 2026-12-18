@@ -19,7 +19,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-      - run: uv build
+      - run: uv sync --extra dev
+      # The full gate (lint, types, tests, build): a red suite blocks the publish.
+      - run: sh scripts/ci.sh
       - uses: actions/upload-artifact@v4
         with:
           name: dist

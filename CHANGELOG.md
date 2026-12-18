@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 ### Fixed
 
 - **Drawdown is measured from the starting capital.** **Breaking** for series that start with a loss: the running peak starts at 1.0 instead of the first period's wealth (the QuantStats convention), so a series that has only lost since inception now shows its drawdown: two -5% days give -9.75%, where QuantStats reports -5%, and `[-10%, +5%]` gives -5.5% instead of 0. This affects `to_drawdown_series`, `max_drawdown`, `drawdown_details` and everything built on them (Calmar, recovery factor, ulcer index, ulcer performance index, serenity); from a non-negative first return the two conventions agree exactly. `drawdown_details` reports such an episode with a null `start` (the starting capital) and counts its `length` from there. Wealth at or below zero (a return below -100%) is ruin: the drawdown is -100% from then on.

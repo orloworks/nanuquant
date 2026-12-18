@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import math
 import warnings
+from typing import NamedTuple
 
+import numpy as np
 import polars as pl
 from scipy import stats as scipy_stats
 
@@ -482,3 +484,54 @@ def remove_outliers_iqr(
 
     result = returns.filter((returns >= lower_bound) & (returns <= upper_bound))
     return result
+
+
+class LinearFit(NamedTuple):
+    """Ordinary least-squares line; see :func:`linear_regression`."""
+
+    slope: float
+    intercept: float
+    r_squared: float
+
+
+def linear_regression(values: pl.Series) -> LinearFit:
+    """Fit ``values`` against their position ``0..n-1`` by ordinary least squares.
+
+    Parameters
+    ----------
+    values : pl.Series
+        Any numeric series (returns, prices, equity). Missing and non-finite values are
+        skipped but keep their position on the x axis.
+
+    Returns
+    -------
+    LinearFit
+        ``(slope, intercept, r_squared)``. With fewer than two usable points the line
+        is undefined: ``(nan, nan, 0.0)``. ``r_squared`` is 0.0 for a flat series.
+
+    Notes
+    -----
+    Centered form: ``slope = Sxy / Sxx`` about the means, ``intercept = mean(y) -
+    slope * mean(x)``, ``r_squared = 1 - SSres / SStot``. The R² of prices against time
+    is :func:`nanuquant.indicators.trend_clarity` over a whole window.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> linear_regression(pl.Series([1.0, 3.0, 5.0]))
+    LinearFit(slope=2.0, intercept=1.0, r_squared=1.0)
+    """
+    y = values.cast(pl.Float64).fill_null(float("nan")).to_numpy()
+    x = np.arange(y.shape[0], dtype=np.float64)
+    keep = np.isfinite(y)
+    x, y = x[keep], y[keep]
+    if x.shape[0] < 2:
+        return LinearFit(float("nan"), float("nan"), 0.0)
+    dx = x - x.mean()
+    dy = y - y.mean()
+    slope = float(dx @ dy / (dx @ dx))
+    intercept = float(y.mean() - slope * x.mean())
+    resid = y - (intercept + slope * x)
+    ss_tot = float(dy @ dy)
+    r_squared = 1.0 - float(resid @ resid) / ss_tot if ss_tot > 0 else 0.0
+    return LinearFit(slope, intercept, r_squared)

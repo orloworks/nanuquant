@@ -4,10 +4,12 @@ This module provides the main metrics functions for quantitative finance.
 """
 
 from nanuquant.core.distribution import (
+    LinearFit,
     expected_return,
     geometric_mean,
     jarque_bera,
     kurtosis,
+    linear_regression,
     outlier_loss_ratio,
     outlier_win_ratio,
     outliers,
@@ -68,10 +70,13 @@ from nanuquant.core.risk import (
 )
 from nanuquant.core.rolling import (
     rolling_beta,
+    rolling_cagr,
+    rolling_correlation,
     rolling_greeks,
     rolling_sharpe,
     rolling_sortino,
     rolling_volatility,
+    rolling_win_rate,
 )
 from nanuquant.core.timeseries import (
     cumulative_returns,
@@ -150,6 +155,8 @@ __all__ = [
     "outlier_loss_ratio",
     "expected_return",
     "geometric_mean",
+    "linear_regression",
+    "LinearFit",
     # Outlier detection
     "outliers",
     "remove_outliers",
@@ -161,6 +168,9 @@ __all__ = [
     "rolling_sortino",
     "rolling_beta",
     "rolling_greeks",
+    "rolling_cagr",
+    "rolling_win_rate",
+    "rolling_correlation",
     # Period analysis
     "monthly_returns",
     "distribution",

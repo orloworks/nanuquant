@@ -46,6 +46,7 @@ from nanuquant.advanced import (
 )
 from nanuquant.config import DEFAULT_CONFIG, MetricsConfig, get_config, set_config
 from nanuquant.core import (
+    LinearFit,
     # Returns
     avg_loss,
     avg_return,
@@ -83,6 +84,7 @@ from nanuquant.core import (
     jarque_bera,
     kelly_criterion,
     kurtosis,
+    linear_regression,
     log_returns,
     max_drawdown,
     monthly_returns,
@@ -103,10 +105,13 @@ from nanuquant.core import (
     risk_return_ratio,
     # Rolling
     rolling_beta,
+    rolling_cagr,
+    rolling_correlation,
     rolling_greeks,
     rolling_sharpe,
     rolling_sortino,
     rolling_volatility,
+    rolling_win_rate,
     shapiro_wilk,
     sharpe,
     simple_returns,
@@ -135,12 +140,16 @@ from nanuquant.exceptions import (
 from nanuquant.indicators import IndicatorsNamespace  # noqa: F401
 from nanuquant.institutional import (
     # Robustness metrics
+    NeweyWestResult,
+    benjamini_hochberg,
     deflated_sharpe_ratio,
     expected_max_sharpe,
     minimum_track_record_length,
     newey_west_se,
+    newey_west_t_test,
     probabilistic_sharpe_ratio,
 )
+from nanuquant.institutional.portfolio import effective_holdings, hhi, turnover
 from nanuquant.namespace import MetricsNamespace  # noqa: F401
 from nanuquant.reports import (
     MetricsReport,
@@ -237,12 +246,17 @@ __all__ = [
     "outlier_loss_ratio",
     "expected_return",
     "geometric_mean",
+    "linear_regression",
+    "LinearFit",
     # Rolling metrics
     "rolling_volatility",
     "rolling_sharpe",
     "rolling_sortino",
     "rolling_beta",
     "rolling_greeks",
+    "rolling_cagr",
+    "rolling_win_rate",
+    "rolling_correlation",
     # Outlier detection
     "outliers",
     "remove_outliers",
@@ -284,6 +298,13 @@ __all__ = [
     "probabilistic_sharpe_ratio",
     "minimum_track_record_length",
     "newey_west_se",
+    "newey_west_t_test",
+    "NeweyWestResult",
+    "benjamini_hochberg",
+    # Concentration and turnover
+    "hhi",
+    "effective_holdings",
+    "turnover",
     "deflated_sharpe_ratio",
     "expected_max_sharpe",
     # Reports

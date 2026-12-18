@@ -282,6 +282,56 @@ def max_drawdown(prices: PriceInput, period: int, *, percent: bool = False) -> P
     )
 
 
+def _window_r_squared(s: pl.Series, period: int) -> pl.Series:
+    """R^2 of each trailing window against its index (squared Pearson correlation)."""
+    arr: npt.NDArray[np.float64] = s.to_numpy()  # Float64 from _clean; null -> NaN
+    out = np.full(arr.shape[0], np.nan)
+    if arr.shape[0] >= period:
+        windows = sliding_window_view(arr, period)
+        xc = np.arange(period) - (period - 1) / 2.0
+        sxx = float(xc @ xc)
+        rows = max(1, _MDD_BLOCK_FLOATS // period)
+        for start in range(0, windows.shape[0], rows):
+            w = windows[start : start + rows]
+            yc = w - w.mean(axis=1, keepdims=True)
+            syy = (yc * yc).sum(axis=1)
+            sxy = yc @ xc
+            with np.errstate(divide="ignore", invalid="ignore"):
+                r2 = sxy * sxy / (sxx * syy)
+            r2[~(syy > 0)] = np.nan  # flat window (or a missing price): undefined
+            first = start + period - 1
+            out[first : first + w.shape[0]] = r2
+    return pl.Series(s.name, out, dtype=pl.Float64)
+
+
+def trend_clarity(prices: PriceInput, period: int) -> PriceInput:
+    """How cleanly price trends over the trailing window: R^2 of a straight-line fit.
+
+    ``corr(p_{t-period+1..t}, [0, 1, ..., period-1])^2``, in [0, 1]. 1 means the prices
+    lie on a straight line (up or down); near 0 means no linear trend.
+
+    Parameters
+    ----------
+    prices : pl.Series or pl.Expr
+        Price series.
+    period : int
+        Window length, at least 3. Any missing price in the window makes the result
+        null, and so does a flat window (zero variance).
+
+    Returns
+    -------
+    pl.Series or pl.Expr
+        Same kind as the input.
+    """
+    period = _check_period(period)
+    if period < 3:
+        raise ValueError(f"period must be at least 3, got {period}")
+    return _apply(
+        prices,
+        lambda x: x.map_batches(lambda s: _window_r_squared(s, period), return_dtype=pl.Float64),
+    )
+
+
 def current_drawdown(
     prices: PriceInput, period: int | None = None, *, percent: bool = False
 ) -> PriceInput:

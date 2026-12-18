@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from typing import NamedTuple
 
+import numpy as np
+import numpy.typing as npt
 import polars as pl
 from scipy import stats as scipy_stats
 
@@ -426,3 +428,120 @@ def minimum_track_record_length(
     min_trl = 1 + adjustment * (z_alpha / sr_diff) ** 2
 
     return float(math.ceil(min_trl))
+
+
+class NeweyWestResult(NamedTuple):
+    """Result of :func:`newey_west_t_test`.
+
+    Attributes
+    ----------
+    t_stat : float
+        Mean over its Newey-West standard error.
+    p_value : float
+        One-tailed p-value in the direction of the mean: ``1 - Phi(|t|)``.
+    lags : int
+        Bartlett lag used.
+    """
+
+    t_stat: float
+    p_value: float
+    lags: int
+
+
+def newey_west_t_test(returns: pl.Series, *, lags: int | None = None) -> NeweyWestResult:
+    """Test whether the mean return differs from zero, robust to autocorrelation.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns, or excess returns over a benchmark for a paired test.
+        Missing values are dropped.
+    lags : int, optional
+        Bartlett lag ``L``. Defaults to ``floor(4 * (n / 100)^(2/9))`` (0 when
+        ``n <= 1``). Clamped to ``[0, n - 1]``.
+
+    Returns
+    -------
+    NeweyWestResult
+        ``(t_stat, p_value, lags)``. A constant series gives ``t = 0, p = 1``; fewer
+        than two observations, or a non-positive long-run variance, give NaN for both.
+
+    Notes
+    -----
+    ``gamma_j = sum((x_t - m) * (x_{t-j} - m)) / n``;
+    ``long_run = gamma_0 + 2 * sum_{j=1..L} (1 - j / (L + 1)) * gamma_j``;
+    ``t = m / sqrt(long_run / n)``, ``p = 1 - Phi(|t|)``. For a two-sided test double
+    the p-value.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> returns = pl.Series([0.01, 0.02, -0.01, 0.03, 0.01, -0.02] * 50)
+    >>> newey_west_t_test(returns).lags
+    5
+    """
+    x = to_float_series(validate_returns(returns, allow_empty=True)).to_numpy()
+    n = x.shape[0]
+    default = 0 if n <= 1 else math.floor(4.0 * (n / 100.0) ** (2.0 / 9.0))
+    lag = max(0, min(default if lags is None else lags, n - 1))
+    if n < 2:
+        return NeweyWestResult(float("nan"), float("nan"), lag)
+    if x.min() == x.max():
+        return NeweyWestResult(0.0, 1.0, lag)
+
+    mean = math.fsum(x) / n
+    d = x - mean
+    long_run = float(d @ d) / n
+    for j in range(1, lag + 1):
+        long_run += 2.0 * (1.0 - j / (lag + 1)) * float(d[j:] @ d[:-j]) / n
+    var_mean = long_run / n
+    if var_mean <= 0:
+        return NeweyWestResult(float("nan"), float("nan"), lag)
+    t = mean / math.sqrt(var_mean)
+    return NeweyWestResult(t, float(scipy_stats.norm.sf(abs(t))), lag)
+
+
+def benjamini_hochberg(p_values: npt.ArrayLike | pl.Series) -> pl.Series:
+    """Benjamini-Hochberg false-discovery-rate adjusted p-values.
+
+    Parameters
+    ----------
+    p_values : array-like or pl.Series
+        Raw p-values in [0, 1]. Missing values (NaN or null) are left out of the family
+        and come back as NaN in their positions.
+
+    Returns
+    -------
+    pl.Series
+        Adjusted p-values, ``"adjusted_p_value"``, in the input order.
+
+    Raises
+    ------
+    ValueError
+        If a p-value is outside [0, 1].
+
+    Notes
+    -----
+    Over the ``m`` present p-values sorted ascending (ties keep input order), the value
+    at rank ``k`` is ``min(1, min_{j >= k} p_(j) * m / j)``.
+
+    Examples
+    --------
+    >>> benjamini_hochberg([0.01, 0.04, 0.03]).to_list()
+    [0.03, 0.04, 0.04]
+    """
+    if isinstance(p_values, pl.Series):
+        p_values = p_values.cast(pl.Float64).fill_null(float("nan")).to_numpy()
+    p = np.asarray(p_values, dtype=np.float64).ravel()
+    present = ~np.isnan(p)
+    family = p[present]
+    if ((family < 0) | (family > 1)).any():
+        raise ValueError("p-values must be in [0, 1]")
+    m = family.shape[0]
+    order = np.argsort(family, kind="stable")
+    scaled = family[order] * m / np.arange(1, m + 1)
+    adjusted = np.empty(m)
+    adjusted[order] = np.minimum(1.0, np.minimum.accumulate(scaled[::-1])[::-1])
+    out = p.copy()
+    out[present] = adjusted
+    return pl.Series("adjusted_p_value", out, dtype=pl.Float64)

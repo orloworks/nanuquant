@@ -6,6 +6,7 @@ This module provides return-based metrics that match QuantStats output.
 from __future__ import annotations
 
 import numbers
+from typing import Literal
 
 import polars as pl
 
@@ -437,7 +438,7 @@ def profit_factor(returns: pl.Series) -> float:
     return float(safe_divide(sum_wins, sum_losses, default=0.0))
 
 
-def consecutive_wins(returns: pl.Series) -> int:
+def consecutive_wins(returns: pl.Series, *, zeros: Literal["break", "skip"] = "break") -> int:
     """Calculate maximum consecutive winning periods.
 
     Matches QuantStats consecutive_wins implementation.
@@ -446,6 +447,9 @@ def consecutive_wins(returns: pl.Series) -> int:
     ----------
     returns : pl.Series
         Period returns.
+    zeros : {"break", "skip"}, default "break"
+        How a zero return affects a streak. ``"break"`` (QuantStats) ends it;
+        ``"skip"`` ignores the period, so the streak neither grows nor resets.
 
     Returns
     -------
@@ -464,6 +468,10 @@ def consecutive_wins(returns: pl.Series) -> int:
         return 0
 
     returns = to_float_series(returns)
+    if zeros == "skip":
+        returns = returns.filter(returns != 0)
+    elif zeros != "break":
+        raise ValueError(f"zeros must be 'break' or 'skip', got {zeros!r}")
 
     # Identify wins (1 for positive, 0 otherwise)
     is_win = (returns > 0).cast(pl.Int32)
@@ -487,7 +495,7 @@ def consecutive_wins(returns: pl.Series) -> int:
     return int(win_groups["len"].max())
 
 
-def consecutive_losses(returns: pl.Series) -> int:
+def consecutive_losses(returns: pl.Series, *, zeros: Literal["break", "skip"] = "break") -> int:
     """Calculate maximum consecutive losing periods.
 
     Matches QuantStats consecutive_losses implementation.
@@ -496,6 +504,9 @@ def consecutive_losses(returns: pl.Series) -> int:
     ----------
     returns : pl.Series
         Period returns.
+    zeros : {"break", "skip"}, default "break"
+        How a zero return affects a streak. ``"break"`` (QuantStats) ends it;
+        ``"skip"`` ignores the period, so the streak neither grows nor resets.
 
     Returns
     -------
@@ -514,6 +525,10 @@ def consecutive_losses(returns: pl.Series) -> int:
         return 0
 
     returns = to_float_series(returns)
+    if zeros == "skip":
+        returns = returns.filter(returns != 0)
+    elif zeros != "break":
+        raise ValueError(f"zeros must be 'break' or 'skip', got {zeros!r}")
 
     # Identify losses (1 for negative, 0 otherwise)
     is_loss = (returns < 0).cast(pl.Int32)

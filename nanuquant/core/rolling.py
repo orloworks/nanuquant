@@ -246,6 +246,155 @@ def rolling_sortino(
     return result.alias("rolling_sortino")
 
 
+def rolling_cagr(
+    returns: pl.Series,
+    *,
+    rolling_period: int | None = None,
+    periods_per_year: int | None = None,
+) -> pl.Series:
+    """Calculate the compound annual growth rate of each trailing window.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns.
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
+    periods_per_year : int, optional
+        Periods per year for annualization. Defaults to the global config (252).
+
+    Returns
+    -------
+    pl.Series
+        ``prod(1 + r)^(periods_per_year / rolling_period) - 1`` per window, null for the
+        first ``rolling_period - 1`` positions and any window with a missing return.
+
+    Notes
+    -----
+    A window containing a return of -100% or worse (wealth wiped out) is -1.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> returns = pl.Series([0.01, -0.02, 0.015, -0.01, 0.02] * 50)
+    >>> rolling_cagr(returns, rolling_period=10)
+    shape: (250,)
+    ...
+    """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
+    returns = validate_returns(returns, allow_empty=True, drop_nulls=False)
+    if returns.is_empty() or len(returns) < rolling_period:
+        return pl.Series("rolling_cagr", [None] * len(returns), dtype=pl.Float64)
+
+    returns = to_float_series(returns)
+    ppy = periods_per_year or get_config().periods_per_year
+    ann_factor = get_annualization_factor(periods_per_year=ppy)
+
+    frame = pl.DataFrame({"r": returns})
+    ruined = (pl.col("r") <= -1).cast(pl.Float64).rolling_sum(window_size=rolling_period) > 0
+    # A log-sum keeps the window product O(1) per step; ruined windows are overwritten.
+    log_growth = (
+        pl.when(pl.col("r") > -1)
+        .then((1 + pl.col("r")).log())
+        .otherwise(pl.when(pl.col("r").is_not_null()).then(0.0))
+        .rolling_sum(window_size=rolling_period)
+    )
+    cagr = (log_growth * (ann_factor / rolling_period)).exp() - 1
+    result = frame.select(pl.when(ruined).then(-1.0).otherwise(cagr)).to_series()
+    return result.alias("rolling_cagr")
+
+
+def rolling_win_rate(
+    returns: pl.Series,
+    *,
+    rolling_period: int | None = None,
+) -> pl.Series:
+    """Calculate the share of periods with a positive return in each trailing window.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns.
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
+
+    Returns
+    -------
+    pl.Series
+        ``count(r > 0) / rolling_period`` per window: a zero return counts as a period
+        but not as a win (unlike :func:`nanuquant.win_rate`, which drops zeros). Null
+        for the first ``rolling_period - 1`` positions and any window with a missing
+        return.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> rolling_win_rate(pl.Series([0.01, 0.0, -0.01, 0.02]), rolling_period=2).to_list()
+    [None, 0.5, 0.0, 0.5]
+    """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
+    returns = validate_returns(returns, allow_empty=True, drop_nulls=False)
+    if returns.is_empty() or len(returns) < rolling_period:
+        return pl.Series("rolling_win_rate", [None] * len(returns), dtype=pl.Float64)
+
+    wins = (to_float_series(returns) > 0).cast(pl.Float64)
+    return wins.rolling_mean(window_size=rolling_period).alias("rolling_win_rate")
+
+
+def rolling_correlation(
+    returns: pl.Series,
+    benchmark: pl.Series,
+    *,
+    rolling_period: int | None = None,
+) -> pl.Series:
+    """Calculate the rolling Pearson correlation with a benchmark.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Strategy period returns.
+    benchmark : pl.Series
+        Benchmark period returns, the same length.
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
+
+    Returns
+    -------
+    pl.Series
+        Correlation per window. Null for the first ``rolling_period - 1`` positions
+        and any window where either series is missing; NaN where either series is
+        constant over the window (correlation undefined).
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> returns = pl.Series([0.02, -0.01, 0.03, 0.01, -0.02] * 50)
+    >>> benchmark = pl.Series([0.01, -0.02, 0.02, 0.01, -0.01] * 50)
+    >>> rolling_correlation(returns, benchmark, rolling_period=10)
+    shape: (250,)
+    ...
+    """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
+    returns, benchmark = _mask_pair(returns, benchmark)
+    if returns.is_empty() or len(returns) < rolling_period:
+        return pl.Series("rolling_correlation", [None] * len(returns), dtype=pl.Float64)
+
+    frame = pl.DataFrame({"r": to_float_series(returns), "b": to_float_series(benchmark)})
+    w = rolling_period
+    r, b = pl.col("r"), pl.col("b")
+    mean_r, mean_b = r.rolling_mean(w), b.rolling_mean(w)
+    cov = (r * b).rolling_mean(w) - mean_r * mean_b
+    var_r = (r * r).rolling_mean(w) - mean_r * mean_r
+    var_b = (b * b).rolling_mean(w) - mean_b * mean_b
+    # The moment form leaves rounding residue on a constant window; test flatness exactly.
+    flat = (r.rolling_min(w) == r.rolling_max(w)) | (b.rolling_min(w) == b.rolling_max(w))
+    corr = pl.when(flat).then(float("nan")).otherwise(cov / (var_r * var_b).sqrt())
+    return frame.select(corr).to_series().alias("rolling_correlation")
+
+
 def rolling_beta(
     returns: pl.Series,
     benchmark: pl.Series,

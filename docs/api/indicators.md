@@ -47,6 +47,7 @@ df.select(pl.col("SPY").ind.max_drawdown(3))         # `.ind` expression namespa
 | `current_drawdown(p, period=None, *, percent=False)` | `(P - p_t) / P`; `P` all-time running peak (`None`) or trailing `period` max | Positive magnitude |
 | `std_dev_return(p, period, *, percent=False, annualize=False, periods_per_year=252)` | sample std (ddof=1) of the last `period` one-period returns | Exactly 0 on a flat window. Daily unless `annualize=True` |
 | `moving_average_return(p, period, *, percent=False)` | mean of the last `period` one-period returns | |
+| `trend_clarity(p, period)` | `corr(p_{t-period+1..t}, [0, 1, ..., period-1])^2`, the R² of a straight-line fit to the last `period` prices | In [0, 1]; 1 is a perfectly straight trend, up or down. `period >= 3`. Null on a flat window |
 
 For `std_dev_return` and `moving_average_return`, `period` counts **returns**, so a full
 window needs `period + 1` prices.

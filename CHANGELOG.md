@@ -5,7 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.0] - Unreleased
+## [0.9.0] - Unreleased
+
+### Added
+
+- **`newey_west_t_test(returns, *, lags=None)`**: t-statistic of the mean with a Bartlett-weighted (Newey-West) long-run variance, `long_run = gamma_0 + 2 sum_{j<=L} (1 - j/(L+1)) gamma_j`, `t = mean / sqrt(long_run / n)`, and the one-tailed `p = 1 - Phi(|t|)`. Default lag `floor(4 (n/100)^(2/9))`, clamped to `[0, n - 1]`. Returns `NeweyWestResult(t_stat, p_value, lags)`.
+- **`benjamini_hochberg(p_values)`**: false-discovery-rate adjusted p-values, `min(1, min_{j>=k} p_(j) m / j)`, in input order. A missing p-value is left out of the family and returned as NaN.
+- **`hhi(weights)`**, **`effective_holdings(weights)`** (`1 / hhi`) and **`turnover(new, old)`** (`0.5 sum |new - old|`), from `nanuquant.institutional` and the top level. Weights are used as given, not normalised.
+- **`rolling_cagr`**, **`rolling_win_rate`** (`count(r > 0) / window`; a zero return counts as a period, not a win) and **`rolling_correlation`**, also on the `.metrics` namespace (`rolling_cagr`, `rolling_win_rate`). Rolling correlation is NaN where either series is constant over the window.
+- **`linear_regression(values)`**: least-squares fit against the index `0..n-1`, returning `LinearFit(slope, intercept, r_squared)`.
+- **`trend_clarity(prices, period)`** indicator: the r² of a straight-line fit to each window of prices (NaN for a flat window), also on the `.ind` namespace.
+- Opt-in conventions; defaults are unchanged:
+  - `sortino(ddof=1)` divides the downside sum of squares by `n - 1` instead of `n`.
+  - `cvar(strict=True)` averages only returns strictly below the VaR cutoff, falling back to the cutoff when there are none.
+  - `consecutive_wins` / `consecutive_losses(zeros="skip")`: a zero return neither extends nor breaks a streak (the default `"break"` ends it).
+  - `information_ratio(annualize=True)` multiplies by `sqrt(periods_per_year)`.
+  - `greeks(alpha_method="cagr")`: alpha is `CAGR(returns) - beta * CAGR(benchmark)` instead of the annualised mean form.
+
+## [0.8.0] - 2026-12-18
 
 ### Added
 

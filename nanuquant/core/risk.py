@@ -133,6 +133,7 @@ def cvar(
     *,
     sigma: float = 1.0,
     confidence: float = 0.95,
+    strict: bool = False,
 ) -> float:
     """Calculate Conditional Value at Risk (Expected Shortfall).
 
@@ -147,6 +148,10 @@ def cvar(
         Sigma multiplier for VaR calculation.
     confidence : float, default 0.95
         Confidence level.
+    strict : bool, default False
+        False (QuantStats): the tail is ``returns <= VaR`` and an empty tail gives
+        ``min(returns)``. True: the tail is ``returns < VaR`` and an empty tail
+        gives the VaR itself.
 
     Returns
     -------
@@ -155,7 +160,7 @@ def cvar(
 
     Notes
     -----
-    CVaR = mean(returns[returns <= VaR])
+    CVaR = mean(returns[returns <= VaR]), or ``<`` when ``strict``.
 
     Examples
     --------
@@ -172,6 +177,10 @@ def cvar(
 
     # Get the VaR threshold using parametric method
     var_threshold = var(returns, sigma=sigma, confidence=confidence)
+
+    if strict:
+        tail = returns.filter(returns < var_threshold)
+        return float(tail.mean()) if not tail.is_empty() else var_threshold  # type: ignore[arg-type]
 
     # Filter observations at or below VaR to compute expected shortfall
     tail_losses = returns.filter(returns <= var_threshold)

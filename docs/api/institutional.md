@@ -158,6 +158,53 @@ print(f"Minimum track record: {min_periods:.0f} periods ({min_periods / 252:.1f}
 
 ---
 
+### newey_west_t_test
+
+Test whether the mean return differs from zero, with a standard error robust to
+autocorrelation and heteroskedasticity.
+
+```python
+res = institutional.newey_west_t_test(returns: pl.Series, *, lags: int | None = None) -> NeweyWestResult
+```
+
+**Parameters:**
+- `returns`: Period returns. For a paired test against a benchmark or cash, pass the difference (`returns - benchmark`). Missing values are dropped.
+- `lags`: Bartlett lag `L`. Default `floor(4 (n/100)^(2/9))`; always clamped to `[0, n - 1]`.
+
+**Returns:** `NeweyWestResult(t_stat, p_value, lags)`, with
+
+- `gamma_j = sum_t (x_t - m)(x_{t-j} - m) / n`
+- `long_run = gamma_0 + 2 sum_{j=1..L} (1 - j/(L+1)) gamma_j`
+- `t = m / sqrt(long_run / n)`, `p = 1 - Phi(|t|)` (one-tailed, in the direction of the mean; double it for a two-sided test).
+
+A constant series gives `t = 0, p = 1`. Fewer than two observations, or a non-positive
+long-run variance, give NaN for both. Also available as `nq.newey_west_t_test`.
+
+---
+
+### benjamini_hochberg
+
+False-discovery-rate adjusted p-values for a family of tests.
+
+```python
+adjusted = institutional.benjamini_hochberg(p_values) -> pl.Series
+```
+
+**Parameters:**
+- `p_values`: Sequence, NumPy array or Series of raw p-values in [0, 1]. A missing value (NaN or null) is left out of the family.
+
+**Returns:** Adjusted p-values in input order, NaN where the input was missing. With the
+`m` present p-values sorted ascending (ties keep their order), the value at rank `k` is
+`min(1, min_{j >= k} p_(j) m / j)`. Raises `ValueError` for a p-value outside [0, 1].
+Also available as `nq.benjamini_hochberg`.
+
+**Example:**
+```python
+institutional.benjamini_hochberg([0.01, 0.04, 0.03, 0.005]).to_list()  # [0.02, 0.04, 0.04, 0.02]
+```
+
+---
+
 ## Volatility Modeling
 
 Module: `nanuquant.institutional.volatility`
@@ -403,6 +450,30 @@ print(f"Total portfolio risk: {result.total_risk:.2%}")
 ```
 
 **Use Case:** Identify which assets contribute most to portfolio risk for potential rebalancing.
+
+---
+
+### hhi, effective_holdings, turnover
+
+Concentration of a weight vector and the trading between two of them.
+
+```python
+institutional.hhi(weights) -> float                       # sum(w_i^2)
+institutional.effective_holdings(weights) -> float        # 1 / sum(w_i^2); NaN when that is 0
+institutional.turnover(new_weights, old_weights) -> float # 0.5 * sum(|new_i - old_i|)
+```
+
+Weights are a sequence, NumPy array or Series, used as given: they are **not** normalised
+to sum to 1, so cash (weights summing below 1) or leverage changes the result. A missing
+weight makes the result NaN. `turnover` is one-way (a full switch from one asset to
+another is 1.0) and raises `ValueError` when the vectors differ in length. All three are
+also exported at the top level.
+
+```python
+institutional.hhi([0.5, 0.25, 0.25])                          # 0.375
+institutional.effective_holdings([0.25] * 4)                  # 4.0
+institutional.turnover([0.6, 0.4, 0.0], [0.5, 0.3, 0.2])      # 0.2
+```
 
 ---
 

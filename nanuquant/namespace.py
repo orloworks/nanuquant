@@ -17,7 +17,7 @@ Examples
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 
@@ -163,11 +163,11 @@ class MetricsNamespace:
 
         return self._apply_metric(var, confidence=confidence)
 
-    def cvar(self, *, confidence: float = 0.95) -> pl.Expr:
+    def cvar(self, *, confidence: float = 0.95, strict: bool = False) -> pl.Expr:
         """Calculate Conditional Value at Risk (Expected Shortfall)."""
         from nanuquant.core import cvar
 
-        return self._apply_metric(cvar, confidence=confidence)
+        return self._apply_metric(cvar, confidence=confidence, strict=strict)
 
     def max_drawdown(self) -> pl.Expr:
         """Calculate maximum drawdown."""
@@ -204,13 +204,17 @@ class MetricsNamespace:
         )
 
     def sortino(
-        self, *, risk_free_rate: RiskFree | None = None, periods_per_year: int | None = None
+        self,
+        *,
+        risk_free_rate: RiskFree | None = None,
+        periods_per_year: int | None = None,
+        ddof: int = 0,
     ) -> pl.Expr:
         """Calculate Sortino ratio."""
         from nanuquant.core import sortino
 
         return self._apply_metric(
-            sortino, risk_free_rate=risk_free_rate, periods_per_year=periods_per_year
+            sortino, risk_free_rate=risk_free_rate, periods_per_year=periods_per_year, ddof=ddof
         )
 
     def calmar(self, *, periods_per_year: int | None = None) -> pl.Expr:
@@ -425,6 +429,22 @@ class MetricsNamespace:
             annualize=annualize,
         )
 
+    def rolling_cagr(
+        self, *, rolling_period: int | None = None, periods_per_year: int | None = None
+    ) -> pl.Expr:
+        """Calculate rolling CAGR. See :func:`nanuquant.rolling_cagr`."""
+        from nanuquant.core import rolling_cagr
+
+        return self._apply_metric(
+            rolling_cagr, rolling_period=rolling_period, periods_per_year=periods_per_year
+        )
+
+    def rolling_win_rate(self, *, rolling_period: int | None = None) -> pl.Expr:
+        """Calculate rolling win rate. See :func:`nanuquant.rolling_win_rate`."""
+        from nanuquant.core import rolling_win_rate
+
+        return self._apply_metric(rolling_win_rate, rolling_period=rolling_period)
+
     # =========================================================================
     # Drawdown Series (returns Series)
     # =========================================================================
@@ -445,14 +465,14 @@ class MetricsNamespace:
     # Streak Metrics
     # =========================================================================
 
-    def consecutive_wins(self) -> pl.Expr:
+    def consecutive_wins(self, *, zeros: Literal["break", "skip"] = "break") -> pl.Expr:
         """Calculate maximum consecutive winning periods."""
         from nanuquant.core import consecutive_wins
 
-        return self._apply_metric(consecutive_wins, return_dtype=pl.Int64)
+        return self._apply_metric(consecutive_wins, return_dtype=pl.Int64, zeros=zeros)
 
-    def consecutive_losses(self) -> pl.Expr:
+    def consecutive_losses(self, *, zeros: Literal["break", "skip"] = "break") -> pl.Expr:
         """Calculate maximum consecutive losing periods."""
         from nanuquant.core import consecutive_losses
 
-        return self._apply_metric(consecutive_losses, return_dtype=pl.Int64)
+        return self._apply_metric(consecutive_losses, return_dtype=pl.Int64, zeros=zeros)

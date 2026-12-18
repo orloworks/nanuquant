@@ -36,6 +36,7 @@ from nanuquant.indicators.core import (
     rsi,
     sma,
     std_dev_return,
+    trend_clarity,
 )
 from nanuquant.indicators.namespace import IndicatorsNamespace
 
@@ -50,4 +51,5 @@ __all__ = [
     "rsi",
     "sma",
     "std_dev_return",
+    "trend_clarity",
 ]

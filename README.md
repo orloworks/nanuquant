@@ -24,7 +24,7 @@ In Inuktitut, the language of the Inuit people, **"nanuq"** means **polar bear**
 
 NanuQuant is a drop-in replacement for the QuantStats `stats` API, built natively on Polars: change `import quantstats as qs` to `import nanuquant as qs` and `qs.stats.sharpe(returns)` keeps working on the same pandas Series, with the same arguments and the same numbers (pinned against QuantStats 0.0.86 at rtol 1e-9), only ~30x faster. Zero Pandas dependency in production, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries.
 
-Need it outside Python? [**nanuquant-ts**](https://www.npmjs.com/package/nanuquant-ts) is the TypeScript port (`npm install nanuquant-ts`): zero dependencies, the same numbers, and it runs anywhere JavaScript does: Node 18+, Bun, Deno, browsers and Cloudflare Workers.
+Need it outside Python? [**nanuquant-ts**](https://github.com/orloworks/nanuquant-ts) is the TypeScript port ([npm](https://www.npmjs.com/package/nanuquant-ts): `npm install nanuquant-ts`): zero dependencies, the same numbers, and it runs anywhere JavaScript does: Node 18+, Bun, Deno, browsers and Cloudflare Workers.
 
 ### Performance: ~30x Median Speedup Over QuantStats
 
@@ -295,7 +295,7 @@ NanuQuant intentionally differs from QuantStats where we believe the alternative
 | [Benchmarks](docs/benchmarks.md) | Performance and accuracy vs QuantStats |
 | [Mathematics](docs/mathematics.md) | Formulas and theory |
 | [Testing](docs/testing.md) | Validation methodology |
-| [nanuquant-ts](https://www.npmjs.com/package/nanuquant-ts) | TypeScript port for Node, Bun, Deno, browsers and Cloudflare Workers |
+| [nanuquant-ts](https://github.com/orloworks/nanuquant-ts) ([npm](https://www.npmjs.com/package/nanuquant-ts)) | TypeScript port for Node, Bun, Deno, browsers and Cloudflare Workers |
 
 ---
 

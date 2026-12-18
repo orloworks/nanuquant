@@ -37,7 +37,9 @@ pytest -m "not benchmark"
 
 ### Code Quality
 
-NanuQuant enforces strict code quality. Run all checks before submitting a PR:
+NanuQuant enforces strict code quality. `sh scripts/ci.sh` runs every check below plus the tests and a build; it is the gate. Enable it on push once per clone with `git config core.hooksPath .githooks`. GitHub CI runs only when dispatched by hand, and the release workflow runs the same gate before publishing.
+
+Individual checks:
 
 ```bash
 # Linting

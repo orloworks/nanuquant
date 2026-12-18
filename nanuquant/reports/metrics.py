@@ -241,7 +241,9 @@ def compute_performance_metrics(
         "calmar": calmar(returns, periods_per_year=ppy),
         "omega": omega(returns, risk_free_rate=rf, periods_per_year=ppy),
         "gain_to_pain_ratio": gain_to_pain_ratio(returns),
-        "ulcer_performance_index": ulcer_performance_index(returns, risk_free_rate=rf),
+        "ulcer_performance_index": ulcer_performance_index(
+            returns, risk_free_rate=rf, periods_per_year=ppy
+        ),
         "kelly_criterion": kelly_criterion(returns),
         "tail_ratio": tail_ratio(returns),
         "common_sense_ratio": common_sense_ratio(returns),
@@ -309,9 +311,9 @@ def compute_trading_metrics(
     return {
         "exposure": exposure(returns),
         "ghpr": ghpr(returns),
-        "rar": rar(returns),
+        "rar": rar(returns, periods_per_year=ppy),
         "cpc_index": cpc_index(returns),
-        "serenity_index": serenity_index(returns),
+        "serenity_index": serenity_index(returns, risk_free_rate=rf, periods_per_year=ppy),
         "risk_of_ruin": risk_of_ruin(returns),
         "adjusted_sortino": adjusted_sortino(returns, risk_free_rate=rf, periods_per_year=ppy),
         "smart_sharpe": smart_sharpe(returns, risk_free_rate=rf, periods_per_year=ppy),

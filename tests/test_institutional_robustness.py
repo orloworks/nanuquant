@@ -18,11 +18,11 @@ import pytest
 
 from nanuquant.institutional import (
     deflated_sharpe_ratio,
+    expected_max_sharpe,
     probabilistic_sharpe_ratio,
 )
 from nanuquant.institutional._helpers import (
     _autocorrelation,
-    _expected_max_sharpe,
     newey_west_se,
 )
 from nanuquant.institutional.robustness import minimum_track_record_length
@@ -131,45 +131,48 @@ class TestNeweyWestSE:
 
 
 class TestExpectedMaxSharpe:
-    """Tests for expected maximum Sharpe ratio calculation."""
+    """Tests for the expected maximum Sharpe ratio (Bailey & Lopez de Prado)."""
 
-    def test_increases_with_trials(self) -> None:
-        """Expected max should increase with number of trials."""
-        max_10 = _expected_max_sharpe(10)
-        max_100 = _expected_max_sharpe(100)
-        max_1000 = _expected_max_sharpe(1000)
+    def test_formula(self) -> None:
+        """sigma * ((1 - g) * Z(1 - 1/N) + g * Z(1 - 1/(N e))), computed here with scipy."""
+        from scipy.stats import norm
 
-        assert max_10 < max_100 < max_1000
+        g = np.euler_gamma
+        for n, var in [(2, 1.0), (10, 0.5), (100, 1.0), (1000, 0.04)]:
+            expected = math.sqrt(var) * (
+                (1 - g) * norm.ppf(1 - 1 / n) + g * norm.ppf(1 - 1 / (n * math.e))
+            )
+            assert expected_max_sharpe(n, var) == pytest.approx(expected, rel=1e-12)
 
-    def test_known_values(self) -> None:
-        """Test against known approximate values."""
-        # sqrt(2 * ln(n)) approximation for large n
-        # n=100: sqrt(2 * ln(100)) ≈ 3.03
-        # n=1000: sqrt(2 * ln(1000)) ≈ 3.72
-        # Actual values are slightly lower due to correction term
+    def test_close_to_exact_expected_maximum_of_normals(self) -> None:
+        """The approximation is within 3% of E[max of N iid N(0, 1)] by integration."""
+        from scipy.integrate import quad
+        from scipy.stats import norm
 
-        max_100 = _expected_max_sharpe(100)
-        max_1000 = _expected_max_sharpe(1000)
+        for n in (10, 100, 1000):
+            exact, _ = quad(
+                lambda x, n=n: x * n * norm.pdf(x) * norm.cdf(x) ** (n - 1), -np.inf, np.inf
+            )
+            assert expected_max_sharpe(n, 1.0) == pytest.approx(exact, rel=0.03)
 
-        # Should be in reasonable range
-        assert 1.5 < max_100 < 3.5
-        assert 2.0 < max_1000 < 4.0
+    def test_docstring_value_for_100_trials(self) -> None:
+        # 0.42278 * Z(0.99) + 0.57722 * Z(1 - 1/(100 e)) = 0.42278 * 2.32635 + 0.57722 * 2.68031
+        assert expected_max_sharpe(100, 1.0) == pytest.approx(2.5306, abs=1e-4)
 
-    def test_single_trial_returns_zero(self) -> None:
-        """Single trial should return zero (no selection bias)."""
-        assert _expected_max_sharpe(1) == 0.0
+    def test_single_trial_or_zero_variance_is_zero(self) -> None:
+        assert expected_max_sharpe(1, 1.0) == 0.0
+        assert expected_max_sharpe(100, 0.0) == 0.0
 
-    def test_zero_trials_returns_zero(self) -> None:
-        """Zero trials should return zero."""
-        assert _expected_max_sharpe(0) == 0.0
+    def test_invalid_inputs_raise(self) -> None:
+        with pytest.raises(ValueError):
+            expected_max_sharpe(0, 1.0)
+        with pytest.raises(ValueError):
+            expected_max_sharpe(10, -1.0)
 
-    def test_with_variance(self) -> None:
-        """Test with non-unit variance."""
-        max_unit = _expected_max_sharpe(100, var_sharpe=1.0)
-        max_higher = _expected_max_sharpe(100, var_sharpe=2.0)
+    def test_exported_at_top_level(self) -> None:
+        import nanuquant as nq
 
-        # Higher variance should give higher expected max
-        assert max_higher > max_unit
+        assert nq.expected_max_sharpe is expected_max_sharpe
 
 
 # =============================================================================
@@ -267,7 +270,7 @@ class TestProbabilisticSharpeRatio:
             returns = pl.Series([value] * 252)
             result = probabilistic_sharpe_ratio(returns, benchmark_sr=0.0)
             assert result.psr == expected
-            assert deflated_sharpe_ratio(returns, n_trials=10) == expected
+            assert deflated_sharpe_ratio(returns, n_trials=10, var_sharpe=1.0) == expected
 
     def test_minimum_data_requirement(self) -> None:
         """Should require minimum data points."""
@@ -295,7 +298,7 @@ class TestDeflatedSharpeRatio:
 
     def test_dsr_in_valid_range(self, polars_returns: pl.Series) -> None:
         """DSR should be in [0, 1]."""
-        dsr = deflated_sharpe_ratio(polars_returns, n_trials=100)
+        dsr = deflated_sharpe_ratio(polars_returns, n_trials=100, var_sharpe=1.0)
         assert 0 <= dsr <= 1
 
     def test_dsr_decreases_with_more_trials(self) -> None:
@@ -303,9 +306,9 @@ class TestDeflatedSharpeRatio:
         np.random.seed(42)
         returns = pl.Series(np.random.normal(0.001, 0.02, 500))
 
-        dsr_10 = deflated_sharpe_ratio(returns, n_trials=10)
-        dsr_100 = deflated_sharpe_ratio(returns, n_trials=100)
-        dsr_1000 = deflated_sharpe_ratio(returns, n_trials=1000)
+        dsr_10 = deflated_sharpe_ratio(returns, n_trials=10, var_sharpe=1.0)
+        dsr_100 = deflated_sharpe_ratio(returns, n_trials=100, var_sharpe=1.0)
+        dsr_1000 = deflated_sharpe_ratio(returns, n_trials=1000, var_sharpe=1.0)
 
         assert dsr_10 > dsr_100 > dsr_1000
 
@@ -314,7 +317,7 @@ class TestDeflatedSharpeRatio:
         np.random.seed(42)
         returns = pl.Series(np.random.normal(0.001, 0.02, 252))
 
-        dsr = deflated_sharpe_ratio(returns, n_trials=1)
+        dsr = deflated_sharpe_ratio(returns, n_trials=1, var_sharpe=1.0)
         psr = probabilistic_sharpe_ratio(returns, benchmark_sr=0.0)
 
         # Should be very close (expected max for n=1 is 0)
@@ -326,7 +329,7 @@ class TestDeflatedSharpeRatio:
         # Generate very strong returns (high Sharpe)
         returns = pl.Series(np.random.normal(0.005, 0.01, 500))
 
-        dsr = deflated_sharpe_ratio(returns, n_trials=100)
+        dsr = deflated_sharpe_ratio(returns, n_trials=100, var_sharpe=1.0)
         # Strong strategy should still look good after correction
         assert dsr > 0.5
 
@@ -336,7 +339,7 @@ class TestDeflatedSharpeRatio:
         # Generate mediocre returns (low Sharpe)
         returns = pl.Series(np.random.normal(0.0003, 0.02, 500))
 
-        dsr = deflated_sharpe_ratio(returns, n_trials=1000)
+        dsr = deflated_sharpe_ratio(returns, n_trials=1000, var_sharpe=1.0)
         # After 1000 trials, mediocre strategy likely due to luck
         assert dsr < 0.5
 
@@ -346,7 +349,7 @@ class TestDeflatedSharpeRatio:
         returns = pl.Series(np.random.normal(0, 0.02, 100))
 
         with pytest.raises(ValueError):
-            deflated_sharpe_ratio(returns, n_trials=-1)
+            deflated_sharpe_ratio(returns, n_trials=-1, var_sharpe=1.0)
 
     def test_zero_n_trials_raises(self) -> None:
         """Zero n_trials should raise ValueError."""
@@ -354,7 +357,7 @@ class TestDeflatedSharpeRatio:
         returns = pl.Series(np.random.normal(0, 0.02, 100))
 
         with pytest.raises(ValueError):
-            deflated_sharpe_ratio(returns, n_trials=0)
+            deflated_sharpe_ratio(returns, n_trials=0, var_sharpe=1.0)
 
     def test_negative_var_sharpe_raises(self) -> None:
         """Negative var_sharpe should raise ValueError."""
@@ -376,7 +379,7 @@ class TestDeflatedSharpeRatio:
 
     def test_with_real_market_data(self, spy_polars: pl.Series) -> None:
         """Test with real SPY market data."""
-        dsr = deflated_sharpe_ratio(spy_polars, n_trials=50)
+        dsr = deflated_sharpe_ratio(spy_polars, n_trials=50, var_sharpe=1.0)
 
         # Should be valid probability
         assert 0 <= dsr <= 1
@@ -465,7 +468,7 @@ class TestEdgeCases:
     def test_empty_series_dsr(self, empty_returns: pl.Series) -> None:
         """Empty series should raise error for DSR."""
         with pytest.raises(Exception):
-            deflated_sharpe_ratio(empty_returns, n_trials=100)
+            deflated_sharpe_ratio(empty_returns, n_trials=100, var_sharpe=1.0)
 
     def test_single_return_psr(self, single_return: pl.Series) -> None:
         """Single return should raise error for PSR."""
@@ -475,7 +478,7 @@ class TestEdgeCases:
     def test_single_return_dsr(self, single_return: pl.Series) -> None:
         """Single return should raise error for DSR."""
         with pytest.raises(Exception):
-            deflated_sharpe_ratio(single_return, n_trials=100)
+            deflated_sharpe_ratio(single_return, n_trials=100, var_sharpe=1.0)
 
     def test_all_positive_returns(self, all_positive_returns: pl.Series) -> None:
         """All positive returns should still compute valid metrics."""
@@ -501,7 +504,7 @@ class TestEdgeCases:
         result = probabilistic_sharpe_ratio(large_returns)
         assert 0 <= result.psr <= 1
 
-        dsr = deflated_sharpe_ratio(large_returns, n_trials=100)
+        dsr = deflated_sharpe_ratio(large_returns, n_trials=100, var_sharpe=1.0)
         assert 0 <= dsr <= 1
 
     def test_extreme_returns(self) -> None:
@@ -512,7 +515,7 @@ class TestEdgeCases:
         result = probabilistic_sharpe_ratio(returns)
         assert 0 <= result.psr <= 1
 
-        dsr = deflated_sharpe_ratio(returns, n_trials=50)
+        dsr = deflated_sharpe_ratio(returns, n_trials=50, var_sharpe=1.0)
         assert 0 <= dsr <= 1
 
 
@@ -541,9 +544,9 @@ class TestIntegrationMarketData:
     def test_dsr_realistic_trial_count(self, spy_polars: pl.Series) -> None:
         """Test DSR with realistic trial counts from strategy development."""
         # Typical quantitative research might test 50-500 strategy variants
-        dsr_50 = deflated_sharpe_ratio(spy_polars, n_trials=50)
-        dsr_200 = deflated_sharpe_ratio(spy_polars, n_trials=200)
-        dsr_500 = deflated_sharpe_ratio(spy_polars, n_trials=500)
+        dsr_50 = deflated_sharpe_ratio(spy_polars, n_trials=50, var_sharpe=1.0)
+        dsr_200 = deflated_sharpe_ratio(spy_polars, n_trials=200, var_sharpe=1.0)
+        dsr_500 = deflated_sharpe_ratio(spy_polars, n_trials=500, var_sharpe=1.0)
 
         # All should be valid
         assert 0 <= dsr_50 <= 1
@@ -557,7 +560,7 @@ class TestIntegrationMarketData:
     def test_bond_fund_metrics(self, bnd_polars: pl.Series) -> None:
         """Test metrics on bond fund (lower vol, different characteristics)."""
         psr = probabilistic_sharpe_ratio(bnd_polars, benchmark_sr=0.0)
-        dsr = deflated_sharpe_ratio(bnd_polars, n_trials=100)
+        dsr = deflated_sharpe_ratio(bnd_polars, n_trials=100, var_sharpe=1.0)
 
         # Bonds should have positive but lower Sharpe historically
         assert 0 <= psr.psr <= 1
@@ -603,9 +606,9 @@ class TestStatisticalProperties:
         med_returns = pl.Series(np.random.normal(0.001, 0.02, 500))
         high_returns = pl.Series(np.random.normal(0.002, 0.02, 500))
 
-        dsr_low = deflated_sharpe_ratio(low_returns, n_trials=n_trials)
-        dsr_med = deflated_sharpe_ratio(med_returns, n_trials=n_trials)
-        dsr_high = deflated_sharpe_ratio(high_returns, n_trials=n_trials)
+        dsr_low = deflated_sharpe_ratio(low_returns, n_trials=n_trials, var_sharpe=1.0)
+        dsr_med = deflated_sharpe_ratio(med_returns, n_trials=n_trials, var_sharpe=1.0)
+        dsr_high = deflated_sharpe_ratio(high_returns, n_trials=n_trials, var_sharpe=1.0)
 
         assert dsr_low < dsr_med < dsr_high
 
@@ -629,9 +632,9 @@ class TestStatisticalProperties:
         returns = pl.Series(np.random.normal(0.0005, 0.02, 500))
 
         psr = probabilistic_sharpe_ratio(returns, benchmark_sr=0.0)
-        dsr_1 = deflated_sharpe_ratio(returns, n_trials=1)
-        dsr_5 = deflated_sharpe_ratio(returns, n_trials=5)
-        dsr_20 = deflated_sharpe_ratio(returns, n_trials=20)
+        dsr_1 = deflated_sharpe_ratio(returns, n_trials=1, var_sharpe=1.0)
+        dsr_5 = deflated_sharpe_ratio(returns, n_trials=5, var_sharpe=1.0)
+        dsr_20 = deflated_sharpe_ratio(returns, n_trials=20, var_sharpe=1.0)
 
         # DSR should converge to PSR as trials decrease
         assert abs(dsr_1 - psr.psr) < abs(dsr_20 - psr.psr)
@@ -697,12 +700,11 @@ def test_min_trl_for_spy_is_years_not_days():
 
 
 def test_dsr_is_psr_against_expected_max_sharpe():
-    from nanuquant.institutional._helpers import _expected_max_sharpe
     from tests.conftest import load_cached_returns
 
     r = pl.Series(load_cached_returns("SPY").to_numpy())
     for trials, var in [(2, 0.05), (10, 0.1), (100, 0.01)]:
-        expected = probabilistic_sharpe_ratio(r, benchmark_sr=_expected_max_sharpe(trials, var)).psr
+        expected = probabilistic_sharpe_ratio(r, benchmark_sr=expected_max_sharpe(trials, var)).psr
         assert deflated_sharpe_ratio(r, n_trials=trials, var_sharpe=var) == pytest.approx(expected)
 
 
@@ -711,3 +713,9 @@ def test_min_trl_is_exported_at_top_level():
 
     assert nq.minimum_track_record_length is minimum_track_record_length
     assert callable(nq.newey_west_se)
+
+
+def test_dsr_requires_var_sharpe():
+    r = pl.Series(np.random.default_rng(0).normal(0.001, 0.01, 100))
+    with pytest.raises(TypeError):
+        deflated_sharpe_ratio(r, n_trials=10)  # type: ignore[call-arg]

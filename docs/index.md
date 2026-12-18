@@ -87,7 +87,7 @@ from nanuquant import institutional
 
 # Robustness
 institutional.probabilistic_sharpe_ratio(returns)
-institutional.deflated_sharpe_ratio(returns, n_trials=100)
+institutional.deflated_sharpe_ratio(returns, n_trials=100, var_sharpe=0.25)
 
 # Volatility
 institutional.arch_effect_test(returns)

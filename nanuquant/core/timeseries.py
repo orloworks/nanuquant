@@ -88,13 +88,105 @@ def yearly_returns(
     return yearly.sort("year")
 
 
+def _grouped_returns(
+    returns: pl.Series,
+    dates: pl.Series | None,
+    keys: dict[str, pl.Expr],
+    compounded: bool,
+) -> pl.DataFrame:
+    """Aggregate returns into calendar periods named by ``keys``, oldest first."""
+    if dates is None:
+        dates = synthetic_dates(len(returns))
+    returns, dates = align_dates(returns, dates, allow_empty=True)
+    total = (pl.col("returns") + 1).product() - 1 if compounded else pl.col("returns").sum()
+    return (
+        pl.DataFrame({"date": dates, "returns": to_float_series(returns)})
+        .with_columns(**keys)
+        .group_by(list(keys), maintain_order=True)
+        .agg(total.alias("return"))
+        .sort(list(keys))
+    )
+
+
+def quarterly_returns(
+    returns: pl.Series,
+    *,
+    dates: pl.Series | None = None,
+    compounded: bool = True,
+) -> pl.DataFrame:
+    """Calculate calendar-quarter returns.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns.
+    dates : pl.Series, optional
+        Date series corresponding to returns. If None, assumes daily returns
+        starting from 2020-01-01.
+    compounded : bool, default True
+        If True, compound returns within each quarter. If False, sum them.
+
+    Returns
+    -------
+    pl.DataFrame
+        Columns year, quarter (1-4) and return, oldest first. Partial first and
+        last quarters are kept.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> from datetime import date
+    >>> dates = pl.Series([date(2024, 3, 29), date(2024, 4, 1), date(2024, 4, 2)])
+    >>> quarterly_returns(pl.Series([0.01, 0.02, -0.01]), dates=dates)["return"].round(6).to_list()
+    [0.01, 0.0098]
+    """
+    keys = {"year": pl.col("date").dt.year(), "quarter": pl.col("date").dt.quarter()}
+    return _grouped_returns(returns, dates, keys, compounded)
+
+
+def weekly_returns(
+    returns: pl.Series,
+    *,
+    dates: pl.Series | None = None,
+    compounded: bool = True,
+) -> pl.DataFrame:
+    """Calculate ISO-week returns.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns.
+    dates : pl.Series, optional
+        Date series corresponding to returns. If None, assumes daily returns
+        starting from 2020-01-01.
+    compounded : bool, default True
+        If True, compound returns within each week. If False, sum them.
+
+    Returns
+    -------
+    pl.DataFrame
+        Columns year (the ISO year), week (ISO week number) and return, oldest
+        first. Late-December days in week 1 belong to the next ISO year.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> from datetime import date
+    >>> dates = pl.Series([date(2024, 12, 27), date(2024, 12, 30), date(2024, 12, 31)])
+    >>> weekly_returns(pl.Series([0.01, 0.02, -0.01]), dates=dates).rows()
+    [(2024, 52, 0.01...), (2025, 1, 0.0098...)]
+    """
+    keys = {"year": pl.col("date").dt.iso_year(), "week": pl.col("date").dt.week()}
+    return _grouped_returns(returns, dates, keys, compounded)
+
+
 def drawdown_details(
     returns: pl.Series,
     *,
-    top_n: int = 5,
+    top_n: int | None = None,
     dates: pl.Series | None = None,
 ) -> pl.DataFrame:
-    """Get detailed information about the top N drawdowns.
+    """Get detailed information about every drawdown, or the top N.
 
     This is the "drawdown table" feature commonly found in fund fact sheets,
     showing start date, end date, depth, and duration of each drawdown period.
@@ -105,8 +197,9 @@ def drawdown_details(
     ----------
     returns : pl.Series
         Period returns.
-    top_n : int, default 5
-        Number of drawdowns to return (sorted by depth, worst first).
+    top_n : int, optional
+        Number of drawdowns to return. None (the default) returns all of them.
+        Either way they are sorted by depth, worst first.
     dates : pl.Series, optional
         Date series corresponding to returns. If None, returns use integer indices.
 
@@ -130,15 +223,15 @@ def drawdown_details(
     --------
     >>> import polars as pl
     >>> returns = pl.Series([0.10, -0.15, -0.10, 0.05, 0.20, -0.25, 0.10])
-    >>> drawdown_details(returns, top_n=3)
-    shape: (3, 6)
-    ┌───────┬────────┬─────┬────────┬────────┬──────────┐
-    │ start ┆ valley ┆ end ┆ depth  ┆ length ┆ recovery │
-    │ ---   ┆ ---    ┆ --- ┆ ---    ┆ ---    ┆ ---      │
-    │ i64   ┆ i64    ┆ i64 ┆ f64    ┆ i64    ┆ i64      │
-    ╞═══════╪════════╪═════╪════════╪════════╪══════════╡
-    │ ...   ┆ ...    ┆ ... ┆ ...    ┆ ...    ┆ ...      │
-    └───────┴────────┴─────┴────────┴────────┴──────────┘
+    >>> drawdown_details(returns)
+    shape: (1, 6)
+    ┌───────┬────────┬─────┬───────────┬────────┬──────────┐
+    │ start ┆ valley ┆ end ┆ depth     ┆ length ┆ recovery │
+    │ ---   ┆ ---    ┆ --- ┆ ---       ┆ ---    ┆ ---      │
+    │ i64   ┆ i64    ┆ i64 ┆ f64       ┆ i64    ┆ i64      │
+    ╞═══════╪════════╪═════╪═══════════╪════════╪══════════╡
+    │ 0     ┆ 5      ┆ 6   ┆ -0.277075 ┆ 7      ┆ null     │
+    └───────┴────────┴─────┴───────────┴────────┴──────────┘
     """
     # Without dates, report positions in the input series (missing returns included),
     # so the indices line up with the caller's data and with to_drawdown_series.
@@ -237,8 +330,10 @@ def drawdown_details(
         ]
     )
 
-    # Sort by depth (most negative first) and take top N
-    period_stats = period_stats.sort("depth", maintain_order=True).head(top_n)
+    # Sort by depth (most negative first), then keep the top N if asked
+    period_stats = period_stats.sort("depth", maintain_order=True)
+    if top_n is not None:
+        period_stats = period_stats.head(top_n)
 
     # Map indices to dates (or input positions)
     dates_list = dates.to_list()
@@ -264,6 +359,86 @@ def drawdown_details(
     )
 
     return result
+
+
+def drawdown_stats(returns: pl.Series) -> dict[str, float]:
+    """Summarise every drawdown episode: depth, duration, averages, current state.
+
+    An episode starts at a peak in wealth (starting capital 1.0 included) and ends
+    on the first period whose wealth is strictly above that peak. Its duration in
+    days is the number of periods after the peak and before the recovery: the
+    recovery period is not counted, and an episode still open at the end counts
+    every period after its peak. Periods spent flat at the peak before the fall
+    count too. Days are periods (trading days for daily data), not calendar days.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns. Missing values are dropped.
+
+    Returns
+    -------
+    dict[str, float]
+        - max_dd: depth of the deepest episode (<= 0), 0 when there is none
+        - max_dd_days: duration of that episode (the first one on a tie)
+        - longest_dd_days: longest duration of any episode
+        - avg_dd: mean depth over all episodes, the open one included
+        - avg_dd_days: mean duration over all episodes, the open one included
+        - current_dd: final wealth over its running peak, minus 1
+        - current_dd_days: duration of the open episode, 0 when there is none
+        - episodes: number of episodes, the open one included
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> stats = drawdown_stats(pl.Series([0.10, -0.15, -0.10, 0.05, 0.30, -0.05]))
+    >>> stats["max_dd_days"], stats["current_dd_days"], stats["episodes"]
+    (3, 1, 2)
+    """
+    values = validate_returns(returns, allow_empty=True).to_list()
+
+    wealth = peak = 1.0
+    trough = 0.0  # deepest drawdown since the current peak
+    days = 0
+    episodes: list[tuple[float, int]] = []
+    for r in values:
+        wealth = max(wealth * (1.0 + r), 0.0)  # wealth at or below zero is ruin
+        if wealth > peak:
+            if trough < 0:
+                episodes.append((trough, days))
+            peak, trough, days = wealth, 0.0, 0
+        else:
+            days += 1
+            trough = min(trough, wealth / peak - 1.0)
+    current_dd = wealth / peak - 1.0
+    open_days = days if current_dd < 0 else 0
+    if trough < 0:
+        episodes.append((trough, days))
+
+    if not episodes:
+        return {
+            "max_dd": 0.0,
+            "max_dd_days": 0,
+            "longest_dd_days": 0,
+            "avg_dd": 0.0,
+            "avg_dd_days": 0.0,
+            "current_dd": current_dd,
+            "current_dd_days": 0,
+            "episodes": 0,
+        }
+    depths = [d for d, _ in episodes]
+    durations = [n for _, n in episodes]
+    deepest = min(range(len(episodes)), key=depths.__getitem__)  # first on a tie
+    return {
+        "max_dd": depths[deepest],
+        "max_dd_days": durations[deepest],
+        "longest_dd_days": max(durations),
+        "avg_dd": sum(depths) / len(depths),
+        "avg_dd_days": sum(durations) / len(durations),
+        "current_dd": current_dd,
+        "current_dd_days": open_days,
+        "episodes": len(episodes),
+    }
 
 
 def histogram(
@@ -387,7 +562,7 @@ def cumulative_returns(returns: pl.Series) -> pl.Series:
     Returns
     -------
     pl.Series
-        Cumulative compounded returns (growth of $1).
+        Cumulative compounded return, prod(1 + r) - 1, at each period.
 
     Examples
     --------
@@ -407,10 +582,11 @@ def cumulative_returns(returns: pl.Series) -> pl.Series:
 
 
 def equity_curve(returns: pl.Series) -> pl.Series:
-    """Calculate equity curve (growth of $1).
+    """Calculate the cumulative return at each period (wealth minus 1).
 
     This is an alias for `compound_returns`, named for institutional
-    reporting conventions. Returns the cumulative wealth factor.
+    reporting conventions. It is not the wealth factor: a 1% gain gives 0.01,
+    not 1.01.
 
     Parameters
     ----------
@@ -420,11 +596,11 @@ def equity_curve(returns: pl.Series) -> pl.Series:
     Returns
     -------
     pl.Series
-        Equity curve showing cumulative growth.
+        Cumulative return, prod(1 + r) - 1, at each period.
 
     Notes
     -----
-    To convert to dollar values, add 1 and multiply by initial investment:
+    For the value of an investment, add 1 and multiply by the amount invested:
     ``(1 + equity_curve(returns)) * initial_investment``
 
     Examples

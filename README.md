@@ -223,7 +223,8 @@ psr = institutional.probabilistic_sharpe_ratio(returns, benchmark_sr=0.0)
 print(f"Probability Sharpe > 0: {psr.psr:.2%}")
 
 # Adjust for multiple strategy testing
-dsr = institutional.deflated_sharpe_ratio(returns, n_trials=100)
+# var_sharpe: variance of the 100 trials' annualized Sharpe ratios
+dsr = institutional.deflated_sharpe_ratio(returns, n_trials=100, var_sharpe=0.25)
 print(f"Deflated Sharpe p-value: {dsr:.4f}")
 
 # Detect volatility clustering
@@ -242,10 +243,11 @@ if arch.has_arch_effects:
 | Category | Metrics |
 |----------|---------|
 | **Returns** | `comp`, `cagr`, `avg_return`, `avg_win`, `avg_loss`, `best`, `worst`, `win_rate`, `payoff_ratio`, `profit_factor`, `consecutive_wins`, `consecutive_losses` |
-| **Risk** | `volatility`, `var`, `cvar`, `max_drawdown`, `to_drawdown_series`, `drawdown_details`, `ulcer_index`, `downside_deviation` |
+| **Risk** | `volatility`, `var`, `cvar`, `max_drawdown`, `to_drawdown_series`, `drawdown_details`, `drawdown_stats`, `ulcer_index`, `downside_deviation` |
 | **Performance** | `sharpe`, `sortino`, `calmar`, `omega`, `gain_to_pain_ratio`, `ulcer_performance_index`, `kelly_criterion`, `tail_ratio`, `common_sense_ratio`, `risk_return_ratio`, `recovery_factor`, `greeks`, `information_ratio`, `r_squared`, `treynor_ratio`, `benchmark_correlation` |
 | **Distribution** | `skewness`, `kurtosis`, `jarque_bera`, `shapiro_wilk`, `outlier_win_ratio`, `outlier_loss_ratio`, `expected_return`, `geometric_mean` |
 | **Rolling** | `rolling_volatility`, `rolling_sharpe`, `rolling_sortino`, `rolling_beta`, `rolling_greeks` |
+| **Periods** | `monthly_returns`, `quarterly_returns`, `weekly_returns`, `yearly_returns`, `period_stats`, `trailing_returns` (MTD, YTD, 3M to 10Y) |
 
 ### Advanced Trading
 
@@ -253,7 +255,7 @@ if arch.has_arch_effects:
 
 ### Institutional
 
-`probabilistic_sharpe_ratio`, `deflated_sharpe_ratio`, `minimum_track_record_length`, `arch_effect_test`, `garch_volatility`, `cornish_fisher_var`, `modified_var`, `entropic_var`, `marginal_contribution_to_risk`, `ledoit_wolf_covariance`, `absorption_ratio`, `lower_tail_dependence`, `implementation_shortfall`, `market_impact_estimate`
+`probabilistic_sharpe_ratio`, `deflated_sharpe_ratio`, `expected_max_sharpe`, `minimum_track_record_length`, `arch_effect_test`, `garch_volatility`, `cornish_fisher_var`, `modified_var`, `entropic_var`, `marginal_contribution_to_risk`, `ledoit_wolf_covariance`, `absorption_ratio`, `lower_tail_dependence`, `implementation_shortfall`, `market_impact_estimate`
 
 ### Indicators
 

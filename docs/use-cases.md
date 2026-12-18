@@ -300,6 +300,7 @@ n_variations_tested = 100
 dsr = institutional.deflated_sharpe_ratio(
     returns,
     n_trials=n_variations_tested,
+    var_sharpe=0.25,  # variance of the variations' annualized Sharpe ratios
 )
 
 # Observations needed for the Sharpe ratio to beat 0 at 95% confidence (inf if it can't)

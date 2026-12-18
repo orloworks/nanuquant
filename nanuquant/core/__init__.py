@@ -39,6 +39,8 @@ from nanuquant.core.periods import (
     compare,
     distribution,
     monthly_returns,
+    period_stats,
+    trailing_returns,
 )
 from nanuquant.core.returns import (
     avg_loss,
@@ -74,8 +76,11 @@ from nanuquant.core.rolling import (
 from nanuquant.core.timeseries import (
     cumulative_returns,
     drawdown_details,
+    drawdown_stats,
     equity_curve,
     histogram,
+    quarterly_returns,
+    weekly_returns,
     yearly_returns,
 )
 from nanuquant.core.utils import (
@@ -160,9 +165,14 @@ __all__ = [
     "monthly_returns",
     "distribution",
     "compare",
+    "period_stats",
+    "trailing_returns",
     # Timeseries (array/DataFrame outputs)
     "yearly_returns",
+    "quarterly_returns",
+    "weekly_returns",
     "drawdown_details",
+    "drawdown_stats",
     "histogram",
     "cumulative_returns",
     "equity_curve",

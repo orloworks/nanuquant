@@ -115,7 +115,7 @@ SINGLE = {
     "expectancy": nq.expectancy,
     "k_ratio": nq.k_ratio,
     "psr": lambda r: probabilistic_sharpe_ratio(r).psr,
-    "dsr": lambda r: deflated_sharpe_ratio(r, n_trials=10),
+    "dsr": lambda r: deflated_sharpe_ratio(r, n_trials=10, var_sharpe=1.0),
     "min_trl": minimum_track_record_length,
     "cornish_fisher_var": cornish_fisher_var,
     "entropic_var": entropic_var,

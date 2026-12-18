@@ -173,12 +173,18 @@ def cpc_index(returns: pl.Series) -> float:
     return float(profit_factor(returns) * win_rate(returns) * payoff_ratio(returns))
 
 
-def serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float:
+def serenity_index(
+    returns: pl.Series,
+    *,
+    risk_free_rate: float = 0.0,
+    periods_per_year: int | None = None,
+) -> float:
     """Calculate the Serenity index.
 
-    QuantStats' ``serenity_index`` formula: ``(sum(r) - rf) / (ulcer_index * pitfall)``,
-    where ``pitfall = -cvar(drawdowns) / std(r)`` penalises deep tail drawdowns
-    relative to everyday volatility. Higher is better.
+    QuantStats' ``serenity_index`` formula, ``(sum(r) - rf) / (ulcer_index * pitfall)``,
+    except that ``rf`` is the summed per-period risk-free return,
+    ``n * rate / periods_per_year``. Here ``pitfall = -cvar(drawdowns) / std(r)``
+    penalises deep tail drawdowns relative to everyday volatility. Higher is better.
 
     Matches QuantStats for series that start with a non-negative return. Drawdown is
     measured from the starting capital (see :func:`to_drawdown_series`), so a series that
@@ -189,7 +195,10 @@ def serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float:
     returns : pl.Series
         Period returns.
     risk_free_rate : float, default 0.0
-        Flat amount subtracted from the summed return (QuantStats convention).
+        Annual risk-free rate, de-annualised as ``rate / periods_per_year`` per
+        period. (QuantStats subtracts the rate once from the sum instead.)
+    periods_per_year : int, optional
+        Periods per year for de-annualising the rate. If None, uses config default.
 
     Returns
     -------
@@ -203,7 +212,8 @@ def serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float:
     if returns.is_empty():
         return 0.0
     returns = to_float_series(returns)
-    excess = float(returns.sum()) - risk_free_rate
+    ppy = periods_per_year or get_config().periods_per_year
+    excess = float(returns.sum()) - len(returns) * risk_free_rate / ppy
     std = returns.std()
     ui = ulcer_index(returns)
     if std is None or std == 0 or ui == 0:

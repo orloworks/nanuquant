@@ -140,8 +140,11 @@ print(f"Maximum Drawdown: {max_dd:.2%}")
 # Detailed drawdown information
 from nanuquant.core.timeseries import drawdown_details
 
-dd_info = drawdown_details(returns, top_n=3)
+dd_info = drawdown_details(returns, top_n=3)  # the 3 deepest; omit top_n for all
 print(dd_info)
+
+# Summary: deepest, longest, average and current drawdown
+print(nq.drawdown_stats(returns))
 ```
 
 ## Configuration

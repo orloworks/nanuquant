@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - Unreleased
+
+### Added
+
+- **`drawdown_stats(returns)`**: deepest, longest, average and current drawdown, their lengths in periods, and the episode count. An episode ends on the first period that sets a strictly new peak.
+- **`period_stats(returns, dates)`**: expected (geometric), best, worst and average up/down month and year, monthly, quarterly and yearly win rates, and monthly skewness and kurtosis.
+- **`trailing_returns(returns, dates, *, as_of=None)`**: MTD, YTD, 3M, 6M, 1Y, 3Y, 5Y and 10Y returns. 3Y and longer are annualised; a window the history does not cover is NaN; window starts are clamped to the month end.
+- **`quarterly_returns`** and **`weekly_returns`** (ISO weeks), like `yearly_returns`.
+- **`expected_max_sharpe(n_trials, var_sharpe)`**, exported at the top level and from `nanuquant.institutional`.
+
+### Changed
+
+- **`drawdown_details(top_n=None)` now returns every episode by default** (was the 5 deepest). Pass `top_n=5` for the old result.
+- **`deflated_sharpe_ratio` requires `var_sharpe`** (was 1.0 by default, which made the result depend on an arbitrary scale).
+- **The expected maximum Sharpe in the DSR uses the Bailey and López de Prado form**, `sqrt(V) * ((1 - g) Z(1 - 1/N) + g Z(1 - 1/(N e)))`. DSR values change. The private `_expected_max_sharpe` helper is removed.
+- **`ulcer_performance_index` and `serenity_index` de-annualise the risk-free rate** (`rf / periods_per_year` per period), as `sharpe` does. Both gain a `periods_per_year` argument. Results with `rf = 0` are unchanged.
+- **Rolling metrics read the window from `config.rolling_window`** when `rolling_period` is not given. The config default changes from 252 to 126, so default results are unchanged.
+- **The `.metrics` namespace reads the global config** for `periods_per_year`, `risk_free_rate`, `mar` and the rolling window instead of hard-coding 252, 0 and 126. Results change only if you changed the config.
+- **The report passes the config to every metric**: `rar` uses `periods_per_year` and `serenity_index` the risk-free rate.
+
+### Fixed
+
+- Docstrings: `information_ratio` is per period, not annualised; `equity_curve` and `cumulative_returns` return the cumulative return `prod(1 + r) - 1`, not the wealth factor.
+- `docs/mathematics.md` now matches the code: VaR, CVaR and Cornish-Fisher VaR (signed returns), Ulcer Index (`n - 1` denominator), Sharpe and Sortino (mean excess return, annualised by `sqrt(k)`), Omega (per-period threshold), Information Ratio (per period), alpha (no risk-free term), skewness and kurtosis (bias-corrected), Smart Sharpe (autocorrelation penalty), K-ratio (cumulative sum), Risk of Ruin, PSR and MinTRL (per-period Sharpe), and the new UPI, Serenity, drawdown-episode, trailing-return and expected-max-Sharpe formulas.
+
 ## [0.7.0] - 2026-12-18
 
 ### Added
@@ -28,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The Sharpe ratio divides by the standard deviation of the excess returns** (point and rolling), as QuantStats and Crescendo do. For a float rate this equals the standard deviation of the raw returns, so float results are unchanged (to the last few ulps).
+- **The Sharpe ratio divides by the standard deviation of the excess returns** (point and rolling), as QuantStats does. For a float rate this equals the standard deviation of the raw returns, so float results are unchanged (to the last few ulps).
 
 ## [0.5.0] - 2026-12-18
 

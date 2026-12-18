@@ -780,7 +780,7 @@ Rolling annualized volatility.
 nq.rolling_volatility(
     returns: pl.Series,
     *,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
     annualize: bool = True
 ) -> pl.Series
@@ -788,7 +788,8 @@ nq.rolling_volatility(
 
 All rolling metrics annualize with `periods_per_year` from the global config (252 by
 default), like the core metrics; QuantStats' rolling functions default to 365, so pass
-`periods_per_year=365` to reproduce them. Output keeps the input length; any window
+`periods_per_year=365` to reproduce them. The window defaults to the config's
+`rolling_window` (126 periods). Output keeps the input length; any window
 containing a missing return is null.
 
 ---
@@ -802,7 +803,7 @@ nq.rolling_sharpe(
     returns: pl.Series,
     *,
     risk_free_rate: float | pl.Series = 0.0,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
     annualize: bool = True
 ) -> pl.Series
@@ -819,7 +820,7 @@ nq.rolling_sortino(
     returns: pl.Series,
     *,
     risk_free_rate: float | pl.Series = 0.0,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
     annualize: bool = True
 ) -> pl.Series
@@ -836,7 +837,7 @@ nq.rolling_beta(
     returns: pl.Series,
     benchmark: pl.Series,
     *,
-    rolling_period: int = 126
+    rolling_period: int | None = None
 ) -> pl.Series
 ```
 
@@ -851,7 +852,7 @@ nq.rolling_greeks(
     returns: pl.Series,
     benchmark: pl.Series,
     *,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None
 ) -> pl.DataFrame  # columns: rolling_alpha, rolling_beta
 ```
@@ -884,6 +885,54 @@ nq.yearly_returns(returns: pl.Series, dates: pl.Series) -> pl.DataFrame
 
 ---
 
+### quarterly_returns, weekly_returns
+
+Returns compounded by calendar quarter (columns `year`, `quarter`, `return`) or by ISO
+week (`year`, `week`, `return`, with the ISO year).
+
+```python
+nq.quarterly_returns(returns, *, dates=None, compounded=True) -> pl.DataFrame
+nq.weekly_returns(returns, *, dates=None, compounded=True) -> pl.DataFrame
+```
+
+---
+
+### period_stats
+
+Statistics of the monthly, quarterly and yearly returns.
+
+```python
+nq.period_stats(returns: pl.Series, dates: pl.Series) -> dict[str, float]
+```
+
+Keys: `expected_month`, `expected_year` (geometric means), `best_month`, `worst_month`,
+`best_year`, `worst_year`, `avg_up_month`, `avg_down_month`, `month_win_rate`,
+`quarter_win_rate`, `year_win_rate`, `month_skew`, `month_kurtosis`.
+
+- A win rate is the share of positive periods among periods with a nonzero return.
+- Skewness and excess kurtosis are bias-corrected; NaN with fewer than 3 (4) months or
+  no dispersion.
+
+---
+
+### trailing_returns
+
+Trailing-window returns ending on the last date (on or before `as_of`).
+
+```python
+nq.trailing_returns(returns, dates, *, as_of=None) -> dict[str, float]
+```
+
+Keys: `mtd`, `ytd`, `m3`, `m6`, `y1`, `y3`, `y5`, `y10`.
+
+- A window compounds the returns dated strictly after its base date, which is the end
+  date minus the window, clamped to the month end (MTD: the previous month end; YTD:
+  31 December of the previous year).
+- `y3`, `y5` and `y10` are annualised.
+- A window the history does not cover (first date after the base date) is NaN.
+
+---
+
 ### distribution
 
 Return distribution by period type.
@@ -900,46 +949,69 @@ Module: `nanuquant.core.timeseries`
 
 ### cumulative_returns
 
-Cumulative wealth curve.
+Cumulative return at each period, `prod(1 + r) - 1` (add 1 for the wealth factor).
 
 ```python
 from nanuquant.core.timeseries import cumulative_returns
 
-curve = cumulative_returns(returns, starting_value=1.0)
+curve = cumulative_returns(returns)
 ```
 
 ---
 
 ### equity_curve
 
-Equity growth over time with dates.
+Same as `cumulative_returns`: the cumulative return, not the wealth factor.
 
 ```python
 from nanuquant.core.timeseries import equity_curve
 
-eq = equity_curve(returns, dates, starting_value=10000)
+eq = equity_curve(returns)
 ```
 
 ---
 
 ### drawdown_details
 
-Detailed information about top N drawdowns.
+Detailed information about each drawdown episode.
 
 ```python
 from nanuquant.core.timeseries import drawdown_details
 
-details = drawdown_details(returns, top_n=5)
+details = drawdown_details(returns)            # all episodes, deepest first
+details = drawdown_details(returns, top_n=5)   # the 5 deepest
 ```
 
-**Returns:** DataFrame of the deepest `top_n` drawdown episodes, with start, valley and
-end positions (or dates when `dates` is given), depth, length and recovery.
+**Returns:** DataFrame of drawdown episodes, deepest first (all of them, or the `top_n`
+deepest), with start, valley and end positions (or dates when `dates` is given), depth,
+length and recovery.
 
 - **Start:** a drawdown that fell from the starting capital has a null `start`, the capital
   before the first period, and its `length` counts from there.
 - **Positions and counts:** positions refer to the input series, while `length` and
   recovery count observed (non-missing) periods.
 - **Unrecovered episodes:** an episode still open at the end has a null `recovery`.
+
+---
+
+### drawdown_stats
+
+Summary of the drawdown episodes.
+
+```python
+nq.drawdown_stats(returns: pl.Series) -> dict[str, float]
+```
+
+Keys: `max_dd`, `max_dd_days`, `longest_dd_days`, `avg_dd`, `avg_dd_days`, `current_dd`,
+`current_dd_days`, `episodes`.
+
+- An episode runs from a peak in wealth (the starting capital counts) until the first
+  period that sets a strictly new peak. A return to exactly the old peak does not end it.
+- Days are periods: those after the peak, up to but not including the new peak. An
+  episode still open at the end counts every period after its peak and is included in the
+  averages.
+- `max_dd_days` is the length of the deepest episode; `current_dd_days` is 0 unless the
+  series ends in a drawdown.
 
 ---
 

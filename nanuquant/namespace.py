@@ -67,7 +67,12 @@ class MetricsNamespace:
         return_dtype: type[pl.DataType] = pl.Float64,
         **kwargs: object,
     ) -> pl.Expr:
-        """Apply a metric function to the expression using map_batches."""
+        """Apply a metric function to the expression using map_batches.
+
+        A keyword left at None is not passed, so the function's own default
+        (usually the global config) applies.
+        """
+        kwargs = {k: v for k, v in kwargs.items() if v is not None}
 
         def apply_func(s: pl.Series) -> pl.Series:
             result = func(s, **kwargs)
@@ -88,7 +93,7 @@ class MetricsNamespace:
 
         return self._apply_metric(comp)
 
-    def cagr(self, *, periods_per_year: int = 252) -> pl.Expr:
+    def cagr(self, *, periods_per_year: int | None = None) -> pl.Expr:
         """Calculate Compound Annual Growth Rate."""
         from nanuquant.core import cagr
 
@@ -146,7 +151,7 @@ class MetricsNamespace:
     # Risk Metrics
     # =========================================================================
 
-    def volatility(self, *, periods_per_year: int = 252) -> pl.Expr:
+    def volatility(self, *, periods_per_year: int | None = None) -> pl.Expr:
         """Calculate annualized volatility."""
         from nanuquant.core import volatility
 
@@ -176,7 +181,9 @@ class MetricsNamespace:
 
         return self._apply_metric(ulcer_index)
 
-    def downside_deviation(self, *, mar: float = 0.0, periods_per_year: int = 252) -> pl.Expr:
+    def downside_deviation(
+        self, *, mar: float | None = None, periods_per_year: int | None = None
+    ) -> pl.Expr:
         """Calculate downside deviation."""
         from nanuquant.core import downside_deviation
 
@@ -186,7 +193,9 @@ class MetricsNamespace:
     # Performance Metrics
     # =========================================================================
 
-    def sharpe(self, *, risk_free_rate: RiskFree = 0.0, periods_per_year: int = 252) -> pl.Expr:
+    def sharpe(
+        self, *, risk_free_rate: RiskFree | None = None, periods_per_year: int | None = None
+    ) -> pl.Expr:
         """Calculate Sharpe ratio."""
         from nanuquant.core import sharpe
 
@@ -194,7 +203,9 @@ class MetricsNamespace:
             sharpe, risk_free_rate=risk_free_rate, periods_per_year=periods_per_year
         )
 
-    def sortino(self, *, risk_free_rate: RiskFree = 0.0, periods_per_year: int = 252) -> pl.Expr:
+    def sortino(
+        self, *, risk_free_rate: RiskFree | None = None, periods_per_year: int | None = None
+    ) -> pl.Expr:
         """Calculate Sortino ratio."""
         from nanuquant.core import sortino
 
@@ -202,7 +213,7 @@ class MetricsNamespace:
             sortino, risk_free_rate=risk_free_rate, periods_per_year=periods_per_year
         )
 
-    def calmar(self, *, periods_per_year: int = 252) -> pl.Expr:
+    def calmar(self, *, periods_per_year: int | None = None) -> pl.Expr:
         """Calculate Calmar ratio."""
         from nanuquant.core import calmar
 
@@ -212,8 +223,8 @@ class MetricsNamespace:
         self,
         *,
         threshold: float = 0.0,
-        risk_free_rate: RiskFree = 0.0,
-        periods_per_year: int = 252,
+        risk_free_rate: RiskFree | None = None,
+        periods_per_year: int | None = None,
     ) -> pl.Expr:
         """Calculate Omega ratio."""
         from nanuquant.core import omega
@@ -231,11 +242,20 @@ class MetricsNamespace:
 
         return self._apply_metric(gain_to_pain_ratio)
 
-    def ulcer_performance_index(self, *, risk_free_rate: float = 0.0) -> pl.Expr:
+    def ulcer_performance_index(
+        self,
+        *,
+        risk_free_rate: float | None = None,
+        periods_per_year: int | None = None,
+    ) -> pl.Expr:
         """Calculate Ulcer Performance Index."""
         from nanuquant.core import ulcer_performance_index
 
-        return self._apply_metric(ulcer_performance_index, risk_free_rate=risk_free_rate)
+        return self._apply_metric(
+            ulcer_performance_index,
+            risk_free_rate=risk_free_rate,
+            periods_per_year=periods_per_year,
+        )
 
     def kelly_criterion(self) -> pl.Expr:
         """Calculate Kelly Criterion."""
@@ -302,7 +322,7 @@ class MetricsNamespace:
     def rolling_volatility(
         self,
         *,
-        rolling_period: int = 126,
+        rolling_period: int | None = None,
         periods_per_year: int | None = None,
         annualize: bool = True,
     ) -> pl.Expr:
@@ -310,8 +330,8 @@ class MetricsNamespace:
 
         Parameters
         ----------
-        rolling_period : int, default 126
-            Window size for rolling calculation.
+        rolling_period : int, optional
+            Window size. If None, uses the config's ``rolling_window`` (126).
         periods_per_year : int, optional
             Periods per year for annualization. If None, uses the global config (252).
         annualize : bool, default True
@@ -334,8 +354,8 @@ class MetricsNamespace:
     def rolling_sharpe(
         self,
         *,
-        risk_free_rate: RiskFree = 0.0,
-        rolling_period: int = 126,
+        risk_free_rate: RiskFree | None = None,
+        rolling_period: int | None = None,
         periods_per_year: int | None = None,
         annualize: bool = True,
     ) -> pl.Expr:
@@ -343,11 +363,11 @@ class MetricsNamespace:
 
         Parameters
         ----------
-        risk_free_rate : float or pl.Series, default 0.0
+        risk_free_rate : float or pl.Series, optional
             Annualized risk-free rate, or a cash proxy's per-period returns, the same
             length as the column.
-        rolling_period : int, default 126
-            Window size for rolling calculation.
+        rolling_period : int, optional
+            Window size. If None, uses the config's ``rolling_window`` (126).
         periods_per_year : int, optional
             Periods per year for annualization. If None, uses the global config (252).
         annualize : bool, default True
@@ -371,8 +391,8 @@ class MetricsNamespace:
     def rolling_sortino(
         self,
         *,
-        risk_free_rate: RiskFree = 0.0,
-        rolling_period: int = 126,
+        risk_free_rate: RiskFree | None = None,
+        rolling_period: int | None = None,
         periods_per_year: int | None = None,
         annualize: bool = True,
     ) -> pl.Expr:
@@ -380,11 +400,11 @@ class MetricsNamespace:
 
         Parameters
         ----------
-        risk_free_rate : float or pl.Series, default 0.0
+        risk_free_rate : float or pl.Series, optional
             Annualized risk-free rate, or a cash proxy's per-period returns, the same
             length as the column.
-        rolling_period : int, default 126
-            Window size for rolling calculation.
+        rolling_period : int, optional
+            Window size. If None, uses the config's ``rolling_window`` (126).
         periods_per_year : int, optional
             Periods per year for annualization. If None, uses the global config (252).
         annualize : bool, default True

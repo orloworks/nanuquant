@@ -332,6 +332,7 @@ def ulcer_performance_index(
     returns: pl.Series,
     *,
     risk_free_rate: float | None = None,
+    periods_per_year: int | None = None,
 ) -> float:
     """Calculate Ulcer Performance Index (UPI).
 
@@ -344,18 +345,22 @@ def ulcer_performance_index(
     returns : pl.Series
         Period returns.
     risk_free_rate : float, optional
-        Risk-free rate (used as flat adjustment). A rate only: it is applied once to
-        the total return. For a cash proxy's returns, pass
+        Annual risk-free rate, de-annualised as ``rf / periods_per_year`` and
+        subtracted from each period's return before compounding. If None, uses
+        config default. For a cash proxy's returns, pass
         ``excess_returns(returns, series)`` with ``risk_free_rate=0``.
+    periods_per_year : int, optional
+        Periods per year for de-annualising the rate. If None, uses config default.
 
     Returns
     -------
     float
-        UPI = (comp(returns) - rf) / Ulcer Index.
+        UPI = comp(r - rf / periods_per_year) / Ulcer Index.
 
     Notes
     -----
-    QuantStats uses total compounded return, not CAGR.
+    QuantStats uses total compounded return, not CAGR. It subtracts the rate once
+    from the total return instead, so the two differ when the rate is not 0.
 
     Examples
     --------
@@ -371,10 +376,8 @@ def ulcer_performance_index(
     config = get_config()
     rf = risk_free_rate if risk_free_rate is not None else config.risk_free_rate
 
-    total_return = comp(returns)
+    excess = comp(excess_returns(returns, rf, periods_per_year=periods_per_year))
     ui = ulcer_index(returns)
-
-    excess = total_return - rf
 
     if ui == 0:
         return float("inf") if excess > 0 else 0.0
@@ -678,12 +681,14 @@ def information_ratio(
     Returns
     -------
     float
-        Information ratio (active return / tracking error).
+        Per-period information ratio: mean active return over the standard
+        deviation of active returns. Not annualized; multiply by
+        ``sqrt(periods_per_year)`` for the annual figure.
 
     Notes
     -----
-    IR = mean(returns - benchmark) / std(returns - benchmark)
-    Measures risk-adjusted excess return over benchmark.
+    IR = mean(returns - benchmark) / std(returns - benchmark), sample std (ddof=1).
+    QuantStats does not annualize it either.
 
     Examples
     --------

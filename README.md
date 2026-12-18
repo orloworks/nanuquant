@@ -22,7 +22,7 @@ In Inuktitut, the language of the Inuit people, **"nanuq"** means **polar bear**
 
 ## Why NanuQuant?
 
-NanuQuant is a drop-in replacement for the QuantStats `stats` API, built natively on Polars: change `import quantstats as qs` to `import nanuquant as qs` and `qs.stats.sharpe(returns)` keeps working on the same pandas Series, with the same arguments and the same numbers (pinned at rtol 1e-9), only ~30x faster. Zero Pandas dependency in production, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries.
+NanuQuant is a drop-in replacement for the QuantStats `stats` API, built natively on Polars: change `import quantstats as qs` to `import nanuquant as qs` and `qs.stats.sharpe(returns)` keeps working on the same pandas Series, with the same arguments and the same numbers (pinned against QuantStats 0.0.86 at rtol 1e-9), only ~30x faster. Zero Pandas dependency in production, missing data handled as missing rather than as zero, and institutional-grade metrics that go well beyond standard libraries.
 
 Need it outside Python? [**nanuquant-ts**](https://www.npmjs.com/package/nanuquant-ts) is the TypeScript port (`npm install nanuquant-ts`): zero dependencies, the same numbers, and it runs anywhere JavaScript does: Node 18+, Bun, Deno, browsers and Cloudflare Workers.
 
@@ -111,11 +111,61 @@ import nanuquant as qs            # was: import quantstats as qs
 qs.stats.sharpe(returns)          # pandas Series or DataFrame, as before
 qs.stats.sortino(returns, rf=0.04, periods=252)
 qs.stats.greeks(returns, benchmark)["beta"]
+qs.stats.sharpe(qs.Prices(df["close"]))   # prices: typed, never guessed
 
 qs.extend_pandas()                # returns.sharpe(), returns.max_drawdown(), ...
 ```
 
-`nanuquant.stats` has QuantStats' function names, argument names and defaults for its 58 return-based metrics, and accepts pandas, Polars, numpy or a list. The numbers are QuantStats' except for the [known differences](#known-differences-from-quantstats). Not covered: `qs.plots`, `qs.reports` (see `nanuquant.generate_html_report`), `aggregate=` resampling and benchmark tickers; an argument nanuquant does not implement raises `NotImplementedError` rather than being ignored. New code can use the Polars-native API below directly.
+`nanuquant.stats` has QuantStats' function names, argument names and defaults for its 58 return-based metrics. `tests/test_stats_compat.py` runs each metric through both libraries and requires the same number as QuantStats 0.0.86 at rtol 1e-9; the remaining gaps are the [known differences](#known-differences-from-quantstats). Not covered: `qs.plots`, `qs.reports` (see `nanuquant.generate_html_report`), `aggregate=` resampling and benchmark tickers; an argument nanuquant does not implement raises `NotImplementedError` rather than being ignored.
+
+### Inputs: returns or prices
+
+QuantStats guesses whether a series is prices (no value below 0 and some above 1) and converts it silently. NanuQuant asks you to say so: wrap prices in `qs.Prices(...)`. Unwrapped input is read as returns. If it fits QuantStats' price test it raises `ValueError` instead of giving a wrong number; wrap it in `qs.Returns(...)` if it really is returns (no loss and a gain above 100%).
+
+| Input | Returns (decimal, 0.01 = 1%) | Prices (close, NAV, equity curve) |
+|-------|------------------------------|-----------------------------------|
+| pandas Series | `qs.stats.sharpe(r)` | `qs.stats.sharpe(qs.Prices(px))` |
+| pandas DataFrame | `qs.stats.sharpe(df)`: one value per column | `qs.stats.sharpe(qs.Prices(df))` |
+| Polars Series | `qs.stats.sharpe(r)`, or core `nq.sharpe(r)` | `qs.stats.sharpe(qs.Prices(px))` |
+| numpy array, list | `qs.stats.sharpe(r)` | `qs.stats.sharpe(qs.Prices(px))` |
+| benchmark (`greeks`, `information_ratio`, `r_squared`, `treynor_ratio`) | `qs.stats.greeks(r, bench)` | `qs.stats.greeks(qs.Prices(px), qs.Prices(bench_px))` |
+
+Prices become simple returns `p[t] / p[t-1] - 1`; the first row has no return and is dropped (pandas keeps the dates), so drawdown metrics on prices can differ slightly from QuantStats, which keeps that first date. `qs.Prices(px).returns()` gives you the returns themselves. The price test is a safety net, not detection: a NAV that starts at 1.0 and never rises above it, or a series with negative values, passes as returns, so mark prices where they enter. The core API (`nq.sharpe` and the rest) always takes a Polars Series of returns.
+
+### Migrating with an agent
+
+Paste this into your coding agent to move a QuantStats codebase over:
+
+```text
+Migrate this codebase from QuantStats to nanuquant (pip install nanuquant).
+
+1. Replace `import quantstats as qs` (or quantstats_lumi) with `import nanuquant as qs`.
+   qs.stats.* keeps QuantStats' names, arguments and defaults, and accepts pandas
+   Series/DataFrames, Polars, numpy and lists.
+2. Find every place prices (closes, NAV, equity curves) reach qs.stats. QuantStats
+   converted them silently; nanuquant needs them wrapped: qs.stats.sharpe(qs.Prices(px)).
+   Returns stay unwrapped. Find prices by where the data comes from (closes, NAV, equity),
+   not by running the code: typical closes passed unwrapped raise ValueError, but a NAV
+   that starts at 1.0 and stays below it, or integer prices in a Polars Series, do not.
+3. quantstats_lumi defaults to periods=365; nanuquant (like the original QuantStats)
+   defaults to 252. If the code relied on lumi's default, pass periods=365 explicitly.
+4. qs.plots and qs.reports are not provided. Replace qs.reports.html(...) with
+   nanuquant.generate_html_report(polars_returns, benchmark) and write the returned string
+   to a file; drop or reimplement plots.
+5. An argument nanuquant does not implement (aggregate=, a non-default cutoff, rf= on a
+   metric that ignores it) raises NotImplementedError. Remove the argument or compute
+   that piece another way; do not catch the error.
+6. Do not move to the core API (nq.sharpe(pl.Series), keyword-only risk_free_rate= and
+   periods_per_year=, greeks returning (alpha, beta)) unless asked: its rf convention is
+   rf / periods rather than QuantStats' (1 + rf) ** (1 / periods) - 1.
+7. Run the test suite. Expected number changes: exposure (not rounded up), treynor_ratio
+   (annualized), drawdown metrics on series with missing values, paired metrics when the
+   benchmark's dates differ, and, coming from quantstats_lumi, cvar (QuantStats 0.0.86's
+   normal expected shortfall). See "Known Differences from QuantStats" in the nanuquant
+   README.
+```
+
+New code can use the Polars-native API below directly.
 
 ---
 
@@ -217,13 +267,16 @@ NanuQuant intentionally differs from QuantStats where we believe the alternative
 
 | Aspect | NanuQuant | QuantStats |
 |--------|-----------|------------|
-| **Missing data** | Null/NaN dropped (pairwise for two series; positional outputs are null at the gap) | Filled with 0, so a missing day reads as a flat one |
-| **Drawdown** (and Calmar, recovery factor, ulcer index/UPI, serenity) | Measured from the starting capital | Peak starts at the first period's wealth, so a series that has only lost since inception shows no drawdown. Identical once the first return is non-negative |
-| **CAGR, Calmar, RAR** | Years = periods / `periods_per_year` | Years from the date index (within 0.3% on daily data). Works with any series, dated or not |
+| **Missing data** | Null/NaN dropped (pairwise for two series; positional outputs are null at the gap) | quantstats-lumi fills with 0, so a missing day reads as a flat one. QuantStats 0.0.86 keeps NaN; its drawdown metrics differ at the gap |
+| **Drawdown** (and Calmar, recovery factor, ulcer index/UPI, serenity) | Measured from the starting capital | quantstats-lumi: peak starts at the first period's wealth, so a series that has only lost since inception shows no drawdown (identical once the first return is non-negative). QuantStats 0.0.86 matches NanuQuant |
+| **CAGR, Calmar, RAR** | Years = periods / `periods_per_year` | quantstats-lumi: years from the date index (within 0.3% on daily data). QuantStats 0.0.86 matches NanuQuant |
 | **Treynor ratio** | CAGR / beta | Total multi-year return / beta |
+| **Price input** | Typed: `qs.Prices(px)`; unwrapped prices raise `ValueError` | Guessed from the values and converted silently |
+| **Benchmark alignment** (`nanuquant.stats`) | Benchmark aligned to the returns' dates; rows missing on either side are dropped | When the dates differ, the benchmark is back-filled onto the returns' dates, so its returns compound across the gap |
+| **CVaR** | Core `nq.cvar`: mean of returns below the parametric VaR (quantstats-lumi's estimator). `qs.stats.cvar`: QuantStats 0.0.86's normal expected shortfall, with `method="historical"` | 0.0.86: normal expected shortfall; lumi: as core |
 | **Exposure** | Exact share of non-zero periods | Rounded up to a whole percent |
 | **Risk-free rate** | Per period = `rf / periods` | `(1 + rf)^(1/periods) - 1`; about 1% apart on Sharpe at rf = 4% |
-| **Rolling metrics** | Annualize with `periods_per_year` (252), like the core metrics | Default 365; pass `periods_per_year=365` to reproduce |
+| **Rolling metrics** | Annualize with `periods_per_year` (252), like the core metrics | quantstats-lumi defaults to 365; pass `periods_per_year=365` to reproduce. QuantStats 0.0.86 uses 252 |
 | **Omega** | QuantStats' formula; +inf with no losses | quantstats-lumi's `omega` fails on a Series |
 | **Kelly criterion** | -inf with no winning periods, 0 with no non-zero periods | NaN |
 

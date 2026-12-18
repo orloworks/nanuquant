@@ -11,7 +11,8 @@ import nanuquant as nq
 from nanuquant import stats
 from tests.conftest import load_cached_returns
 
-qs = pytest.importorskip("quantstats_lumi", reason="quantstats_lumi required for parity tests")
+# The original QuantStats (0.0.86), the API nanuquant.stats is a drop-in for.
+qs = pytest.importorskip("quantstats", reason="quantstats required for parity tests")
 
 pytestmark = [
     pytest.mark.integration,
@@ -20,15 +21,13 @@ pytestmark = [
 ]
 
 STRICT = {"rtol": 1e-9, "atol": 1e-12}
-# quantstats_lumi defaults to 365 periods a year; the original QuantStats and
-# nanuquant.stats default to 252, so the periods are passed to both explicitly.
 P = {"periods": 252}
 
 SPY = load_cached_returns("SPY")
 QQQ = load_cached_returns("QQQ")
-# Drawdown metrics agree with QuantStats once the series starts with a gain (see
-# test_quantstats_parity.py for the starting-capital difference).
-SPY_FROM_GAIN = SPY.iloc[int(np.argmax(SPY.to_numpy() >= 0)) :]
+# Opens with a loss: QuantStats 0.0.86 measures drawdown from the starting capital,
+# like nanuquant (quantstats_lumi does not).
+SPY_FROM_LOSS = SPY.iloc[int(np.argmax(SPY.to_numpy() < 0)) :]
 
 # (function, kwargs): the same call on both libraries.
 PARITY = [
@@ -61,7 +60,9 @@ PARITY = [
     ("risk_return_ratio", {}),
     ("var", {"confidence": 0.99}),
     ("value_at_risk", {}),
+    ("var", {"confidence": 99}),
     ("cvar", {"sigma": 2}),
+    ("cvar", {"confidence": 99, "method": "historical"}),
     ("conditional_value_at_risk", {}),
     ("expected_shortfall", {}),
     ("max_drawdown", {}),
@@ -84,30 +85,80 @@ PARITY = [
     ("smart_sortino", P),
     ("calmar", P),
 ]
-DRAWDOWN_FAMILY = {
-    "max_drawdown",
-    "ulcer_index",
-    "ulcer_performance_index",
-    "upi",
-    "recovery_factor",
-    "serenity_index",
-    "calmar",
-}
 
 
 @pytest.mark.parametrize(("name", "kwargs"), PARITY, ids=[f"{n}-{k}" for n, k in PARITY])
 def test_same_call_same_number_as_quantstats(name, kwargs):
-    series = SPY_FROM_GAIN if name in DRAWDOWN_FAMILY else SPY
-    ours = getattr(stats, name)(series, **kwargs)
-    theirs = getattr(qs.stats, name)(series, **kwargs)
-    if name == "calmar":  # QuantStats' CAGR counts calendar days, nanuquant counts periods
-        np.testing.assert_allclose(ours, theirs, rtol=3e-3)
-    else:
-        np.testing.assert_allclose(ours, theirs, **STRICT)
+    ours = getattr(stats, name)(SPY_FROM_LOSS, **kwargs)
+    theirs = getattr(qs.stats, name)(SPY_FROM_LOSS, **kwargs)
+    np.testing.assert_allclose(ours, theirs, **STRICT)
 
 
-def test_every_exported_name_exists_in_quantstats():
-    assert set(stats.__all__) <= set(dir(qs.stats))
+def test_every_exported_metric_exists_in_quantstats():
+    assert set(stats.__all__) - {"Prices", "Returns"} <= set(dir(qs.stats))
+
+
+def test_expected_shortfall_takes_method_by_position():
+    args = (SPY, 1, 0.95, "historical")
+    np.testing.assert_allclose(
+        stats.expected_shortfall(*args), qs.stats.expected_shortfall(*args), **STRICT
+    )
+
+
+PRICES = 100 * (1 + SPY.iloc[-800:]).cumprod()
+
+
+@pytest.mark.parametrize("name", ["sharpe", "max_drawdown", "cvar", "volatility"])
+def test_prices_give_quantstats_numbers_on_their_returns(name):
+    # QuantStats auto-detects prices; nanuquant.stats takes them only when typed.
+    ours = getattr(stats, name)(nq.Prices(PRICES))
+    np.testing.assert_allclose(ours, getattr(qs.stats, name)(PRICES), **STRICT)
+
+
+def test_prices_work_for_every_input_kind():
+    expected = stats.sharpe(nq.Prices(PRICES))
+    values = PRICES.to_numpy()
+    for data in (values, list(values), pl.Series(values)):
+        assert stats.sharpe(nq.Prices(data)) == pytest.approx(expected, rel=1e-12)
+    df = pd.DataFrame({"a": PRICES, "b": PRICES * 3})
+    np.testing.assert_allclose(stats.sharpe(nq.Prices(df)).to_numpy(), [expected] * 2)
+    assert stats.to_drawdown_series(nq.Prices(PRICES)).index.equals(PRICES.index[1:])
+    g = stats.greeks(nq.Prices(PRICES), nq.Prices(PRICES))
+    assert g["beta"] == pytest.approx(1.0)
+
+
+def test_unwrapped_prices_raise_instead_of_a_wrong_number():
+    with pytest.raises(ValueError, match="Prices"):
+        stats.sharpe(PRICES)
+    with pytest.raises(ValueError, match="Prices"):
+        stats.greeks(SPY, PRICES)
+    with pytest.raises(ValueError, match="Prices"):
+        stats.sharpe(pd.DataFrame({"r": SPY.iloc[-800:], "px": PRICES}))
+
+
+def test_typed_input_skips_the_price_check():
+    # Returns with no loss and a gain over 100%, and prices whose returns look the same.
+    big = [0.01, 0.02, 1.5, 0.03]
+    assert stats.sharpe(nq.Returns(big)) == nq.sharpe(pl.Series(big))
+    np.testing.assert_allclose(
+        stats.sharpe(nq.Prices([1, 2.5, 3, 3.1])), qs.stats.sharpe(pd.Series([1, 2.5, 3, 3.1]))
+    )
+
+
+def test_cvar_rejects_an_unknown_method():
+    with pytest.raises(ValueError, match="method"):
+        stats.cvar(SPY, method="cornish")
+
+
+def test_core_cvar_is_unchanged():
+    # Only the QuantStats-compatible cvar moved to 0.0.86's estimator.
+    assert nq.cvar(pl.Series(SPY.to_numpy())) != stats.cvar(SPY)
+
+
+def test_fractional_periods_are_not_truncated():
+    a = stats.greeks(SPY, SPY * 0.5 + 0.0001, periods=365.25)["alpha"]
+    b = stats.greeks(SPY, SPY * 0.5 + 0.0001, periods=365)["alpha"]
+    assert a != b
 
 
 def test_omega_maps_rf_and_required_return():
@@ -171,6 +222,7 @@ def test_missing_values_are_dropped_not_zeroed():
 
 def test_extend_pandas_adds_methods():
     nq.extend_pandas()
+    assert not hasattr(pd.Series, "Prices")
     r = SPY.iloc[-500:]
     assert r.sharpe() == stats.sharpe(r)
     assert r.max_drawdown() == stats.max_drawdown(r)

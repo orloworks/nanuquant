@@ -154,13 +154,15 @@ from nanuquant.trades import (
 # Imported last: it wraps the functions above.
 # isort: split
 from nanuquant import stats
-from nanuquant.stats import extend_pandas
+from nanuquant.stats import Prices, Returns, extend_pandas
 
 __all__ = [
     "__version__",
     # QuantStats-compatible API
     "stats",
     "extend_pandas",
+    "Prices",
+    "Returns",
     # Namespace plugins (registered automatically on import)
     "MetricsNamespace",
     "IndicatorsNamespace",

@@ -5,6 +5,7 @@ Swap the import and keep your code::
     import nanuquant as qs          # was: import quantstats as qs
 
     qs.stats.sharpe(returns)        # pandas Series, DataFrame, Polars Series, numpy or list
+    qs.stats.sharpe(qs.Prices(close))   # prices: say so, nothing is auto-detected
     qs.extend_pandas()
     returns.sharpe()
 
@@ -13,10 +14,16 @@ Function names, argument names and defaults follow QuantStats (``rf``, ``periods
 column by column, as in QuantStats. Series results (drawdowns, rolling metrics) come back
 as a pandas Series on the input's index when the input is pandas.
 
-The numbers are nanuquant's, which match QuantStats except for the documented
-differences: drawdowns are measured from the starting capital, missing data is dropped
-rather than read as a 0% period, ``cagr`` counts periods rather than calendar days, and
-``exposure`` is not rounded up. See "Known Differences from QuantStats" in the README.
+The numbers match QuantStats 0.0.86 except where nanuquant differs on purpose:
+``exposure`` is not rounded up, ``treynor_ratio`` is annualized (CAGR over beta), missing
+values are dropped before drawdown metrics, and a benchmark whose dates differ from the
+returns' is aligned with the missing rows dropped (QuantStats back-fills it). ``cvar`` and
+``serenity_index`` follow 0.0.86 (normal expected shortfall), not the core
+:func:`nanuquant.cvar`. See "Known Differences from QuantStats" in the README.
+
+Input is returns unless wrapped in :class:`Prices`. QuantStats guesses: a series with no
+value below 0 and some above 1 is read as prices. Here such a series raises ``ValueError``
+instead; wrap it as :class:`Prices`, or as :class:`Returns` if it really is returns.
 
 ``rf`` is the annual risk-free rate, converted to a per-period rate the QuantStats way,
 ``(1 + rf) ** (1 / periods) - 1``. Arguments nanuquant does not implement
@@ -37,6 +44,8 @@ import polars as pl
 import nanuquant as nq
 
 __all__ = [
+    "Prices",
+    "Returns",
     "adjusted_sortino",
     "avg_loss",
     "avg_return",
@@ -102,6 +111,83 @@ def _is_pandas(obj: Any) -> bool:
     return type(obj).__module__.split(".")[0] == "pandas"
 
 
+class Returns:
+    """Marks input as returns, skipping the looks-like-prices check.
+
+    Only needed for returns with no loss and a gain above 100%; anything else is read as
+    returns unwrapped: ``qs.stats.sharpe(qs.Returns(r))``.
+    """
+
+    __slots__ = ("data",)
+
+    def __init__(self, data: Any) -> None:
+        self.data = data
+
+    def __repr__(self) -> str:
+        return f"Returns({self.data!r})"
+
+    def returns(self) -> Any:
+        """The data, as given."""
+        return self.data
+
+
+class Prices:
+    """Marks input as prices; ``nanuquant.stats`` turns it into simple returns.
+
+    Works with anything ``nanuquant.stats`` accepts (pandas Series or DataFrame, Polars,
+    numpy, list). The first row has no return and is dropped::
+
+        qs.stats.sharpe(qs.Prices(df["close"]))
+    """
+
+    __slots__ = ("data",)
+
+    def __init__(self, data: Any) -> None:
+        self.data = data
+
+    def __repr__(self) -> str:
+        return f"Prices({self.data!r})"
+
+    def returns(self) -> Any:
+        """The period returns, in the input's own type (pandas keeps its index)."""
+        data = self.data
+        if _is_pandas(data):
+            return (data / data.shift(1) - 1).iloc[1:]
+        if isinstance(data, pl.Series):
+            return (data / data.shift(1) - 1).slice(1)
+        values = np.asarray(data, dtype=float)
+        return values[1:] / values[:-1] - 1
+
+
+def _unwrap(data: Any) -> Any:
+    """Typed input as returns; untyped input is returns, unless it looks like prices."""
+    if isinstance(data, (Prices, Returns)):
+        return data.returns()
+    _reject_prices(data)
+    return data
+
+
+def _reject_prices(data: Any) -> None:
+    # QuantStats' own test for prices (none below 0, some above 1), used to refuse, not guess.
+    try:
+        if _is_pandas(data):
+            values = data.to_numpy(dtype=float, na_value=np.nan)
+        else:
+            values = np.asarray(data, dtype=float)
+    except (TypeError, ValueError):
+        return  # not numeric: the metric itself reports it
+    for column in np.atleast_2d(values.T):  # each DataFrame column on its own
+        finite = column[np.isfinite(column)]
+        if finite.size and finite.min() >= 0 and finite.max() > 1:
+            break
+    else:
+        return
+    raise ValueError(
+        "this looks like prices, not returns (no value below 0, some above 1): wrap "
+        "prices as nanuquant.Prices(...), or returns as nanuquant.Returns(...)"
+    )
+
+
 def _series(data: Any) -> pl.Series:
     """Any 1-D input as a Float64 Polars Series; NaN and pandas NA become missing."""
     if isinstance(data, pl.Series):
@@ -124,7 +210,9 @@ def _like(result: pl.Series, original: Any) -> Any:
 
 
 def _pair(returns: Any, benchmark: Any) -> tuple[pl.Series, pl.Series]:
-    # QuantStats reindexes the benchmark to the returns' dates; missing rows then drop out.
+    # Align on the returns' dates; rows missing from either side drop out
+    # (QuantStats instead back-fills, then zero-fills, the benchmark).
+    returns, benchmark = _unwrap(returns), _unwrap(benchmark)
     if _is_pandas(returns) and _is_pandas(benchmark):
         benchmark = benchmark.reindex(returns.index)
     return _series(returns), _series(benchmark)
@@ -146,6 +234,7 @@ def _columnwise(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn)
     def wrapper(returns: Any, *args: Any, **kwargs: Any) -> Any:
+        returns = _unwrap(returns)
         if _is_pandas(returns) and hasattr(returns, "columns"):
             import pandas as pd  # type: ignore[import-untyped]
 
@@ -176,6 +265,18 @@ def _simple(metric: Callable[[pl.Series], Any]) -> Callable[..., Any]:
     return fn
 
 
+def _plain(metric: Callable[[pl.Series], Any]) -> Callable[..., Any]:
+    """A QuantStats metric with the signature ``(returns, prepare_returns=True)``."""
+
+    @_columnwise
+    def fn(returns: Any, prepare_returns: bool = True) -> Any:
+        return metric(_series(returns))
+
+    fn.__name__ = fn.__qualname__ = metric.__name__
+    fn.__doc__ = f"QuantStats-compatible :func:`nanuquant.{metric.__name__}`."
+    return fn
+
+
 comp = _simple(nq.comp)
 avg_loss = _simple(nq.avg_loss)
 avg_win = _simple(nq.avg_win)
@@ -186,20 +287,20 @@ consecutive_losses = _simple(nq.consecutive_losses)
 expected_return = _simple(nq.expected_return)
 geometric_mean = _simple(nq.geometric_mean)
 ghpr = _simple(nq.ghpr)
-exposure = _simple(nq.exposure)
-payoff_ratio = _simple(nq.payoff_ratio)
+exposure = _plain(nq.exposure)
+payoff_ratio = _plain(nq.payoff_ratio)
 win_loss_ratio = payoff_ratio
-profit_factor = _simple(nq.profit_factor)
-cpc_index = _simple(nq.cpc_index)
-common_sense_ratio = _simple(nq.common_sense_ratio)
-kelly_criterion = _simple(nq.kelly_criterion)
-risk_of_ruin = _simple(nq.risk_of_ruin)
+profit_factor = _plain(nq.profit_factor)
+cpc_index = _plain(nq.cpc_index)
+common_sense_ratio = _plain(nq.common_sense_ratio)
+kelly_criterion = _plain(nq.kelly_criterion)
+risk_of_ruin = _plain(nq.risk_of_ruin)
 ror = risk_of_ruin
-skew = _simple(nq.skewness)
-kurtosis = _simple(nq.kurtosis)
+skew = _plain(nq.skewness)
+kurtosis = _plain(nq.kurtosis)
 max_drawdown = _simple(nq.max_drawdown)
 ulcer_index = _simple(nq.ulcer_index)
-risk_return_ratio = _simple(nq.risk_return_ratio)
+risk_return_ratio = _plain(nq.risk_return_ratio)
 
 
 @_columnwise
@@ -335,21 +436,56 @@ def outlier_loss_ratio(returns: Any, quantile: float = 0.01, prepare_returns: bo
 def var(
     returns: Any, sigma: float = 1, confidence: float = 0.95, prepare_returns: bool = True
 ) -> float:
-    """QuantStats-compatible :func:`nanuquant.var` (parametric)."""
+    """QuantStats-compatible :func:`nanuquant.var` (parametric); 95 means 0.95."""
+    confidence = confidence / 100 if confidence > 1 else confidence
     return nq.var(_series(returns), sigma=sigma, confidence=confidence)
 
 
 @_columnwise
 def cvar(
-    returns: Any, sigma: float = 1, confidence: float = 0.95, prepare_returns: bool = True
+    returns: Any,
+    sigma: float = 1,
+    confidence: float = 0.95,
+    prepare_returns: bool = True,
+    method: str = "parametric",
 ) -> float:
-    """QuantStats-compatible :func:`nanuquant.cvar`."""
-    return nq.cvar(_series(returns), sigma=sigma, confidence=confidence)
+    """Expected shortfall as QuantStats 0.0.86 computes it; 95 means 0.95.
+
+    ``parametric`` is the closed-form shortfall of a normal distribution fitted to the
+    returns, ``historical`` the mean of the returns at or below their ``1 - confidence``
+    quantile. The core :func:`nanuquant.cvar` (mean of the returns below the parametric
+    VaR, QuantStats' older estimator) is unchanged.
+    """
+    if method not in ("parametric", "historical"):
+        raise ValueError(f"method must be 'parametric' or 'historical', got {method!r}")
+    confidence = confidence / 100 if confidence > 1 else confidence
+    alpha = 1 - confidence
+    values = _series(returns).fill_nan(None).drop_nulls().to_numpy()
+    if len(values) == 0:
+        return math.nan
+    if method == "historical":
+        tail = values[values <= np.quantile(values, alpha)]
+        return float(tail.mean()) if len(tail) else math.nan
+    if alpha <= 0:
+        return math.nan
+    mu = float(values.mean())
+    sd = sigma * float(values.std(ddof=1)) if len(values) > 1 else math.nan
+    if sd == 0 or math.isnan(sd):
+        return mu
+    from scipy.stats import norm
+
+    return mu - sd * float(norm.pdf(norm.ppf(alpha))) / alpha
 
 
 value_at_risk = var
 conditional_value_at_risk = cvar
-expected_shortfall = cvar
+
+
+def expected_shortfall(
+    returns: Any, sigma: float = 1, confidence: float = 0.95, method: str = "parametric"
+) -> float:
+    """QuantStats' ``expected_shortfall``: :func:`cvar` without ``prepare_returns``."""
+    return cvar(returns, sigma, confidence, method=method)  # type: ignore[no-any-return]
 
 
 @_columnwise
@@ -371,9 +507,15 @@ upi = ulcer_performance_index
 
 @_columnwise
 def serenity_index(returns: Any, rf: float = 0) -> float:
-    """QuantStats-compatible :func:`nanuquant.serenity_index`."""
+    """Serenity index as QuantStats 0.0.86 computes it, from this module's ``cvar``."""
     _unsupported(rf=rf)
-    return nq.serenity_index(_series(returns))
+    series = _series(returns).fill_nan(None).drop_nulls()
+    std = series.std()
+    if not std:
+        return math.nan
+    pitfall = -cvar(nq.to_drawdown_series(series)) / std
+    denominator = nq.ulcer_index(series) * pitfall
+    return float(series.sum()) / denominator if denominator else math.nan
 
 
 @_columnwise
@@ -440,8 +582,8 @@ def greeks(
     returns: Any, benchmark: Any, periods: float = 252.0, prepare_returns: bool = True
 ) -> Any:
     """QuantStats-compatible :func:`nanuquant.greeks`: ``beta`` and ``alpha`` by name."""
-    alpha, beta = nq.greeks(*_pair(returns, benchmark), periods_per_year=int(periods))
-    if _is_pandas(returns):
+    alpha, beta = nq.greeks(*_pair(returns, benchmark), periods_per_year=periods)  # type: ignore[arg-type]
+    if _is_pandas(returns.data if isinstance(returns, (Prices, Returns)) else returns):
         import pandas as pd  # type: ignore[import-untyped]
 
         return pd.Series({"beta": beta, "alpha": alpha})
@@ -464,7 +606,7 @@ r2 = r_squared
 def treynor_ratio(returns: Any, benchmark: Any, periods: float = 252.0, rf: float = 0.0) -> float:
     """QuantStats-compatible :func:`nanuquant.treynor_ratio` (annualized: CAGR over beta)."""
     _unsupported(rf=rf)
-    return nq.treynor_ratio(*_pair(returns, benchmark), periods_per_year=int(periods))
+    return nq.treynor_ratio(*_pair(returns, benchmark), periods_per_year=periods)  # type: ignore[arg-type]
 
 
 def extend_pandas() -> None:
@@ -472,4 +614,5 @@ def extend_pandas() -> None:
     from pandas.core.base import PandasObject  # type: ignore[import-untyped]
 
     for name in __all__:
-        setattr(PandasObject, name, globals()[name])
+        if name not in ("Prices", "Returns"):
+            setattr(PandasObject, name, globals()[name])

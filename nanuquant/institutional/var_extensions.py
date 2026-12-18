@@ -19,7 +19,6 @@ import math
 
 import numpy as np
 import polars as pl
-from scipy import optimize
 from scipy import stats as scipy_stats
 
 from nanuquant.core.utils import to_float_series
@@ -147,7 +146,7 @@ def entropic_var(
     Notes
     -----
     EVaR is defined as:
-        EVaR_α = inf_{z>0} { (1/z) * ln(E[exp(-z * L)] / (1-α)) }
+        EVaR_α = inf_{z>0} { (1/z) * ln(E[exp(z * L)] / (1-α)) }
 
     Where L is the loss (negative return) and α is the confidence level.
 
@@ -174,53 +173,42 @@ def entropic_var(
     if not 0 < confidence < 1:
         raise ValueError("confidence must be between 0 and 1")
 
-    returns = to_float_series(returns)
-    losses = -returns.to_numpy()  # Convert to losses
+    losses = -to_float_series(returns).to_numpy()
+    return -_evar_of_losses(losses, 1 - confidence)
 
-    alpha = confidence
 
-    def evar_objective(z: float) -> float:
-        """Objective function for EVaR optimization."""
-        if z <= 0:
-            return float("inf")
+def _evar_of_losses(losses: np.ndarray, alpha: float) -> float:
+    """Solve ``min_{z>0} (K(z) - ln(alpha)) / z`` with ``K`` the log-mean-exp of ``z*L``.
 
-        # E[exp(z * L)] for losses L (larger losses increase exponential moment)
-        exp_term = np.mean(np.exp(z * losses))
+    The objective's derivative has the sign of ``g(z) = z*E_w[L] - K(z) + ln(alpha)``
+    (``w`` the exponentially tilted weights), which rises from ``ln(alpha)`` at 0 to
+    ``ln(alpha / p_max)``, ``p_max`` the share of observations at the largest loss. So
+    the minimum is the root of ``g`` when ``p_max < alpha`` and the largest loss otherwise.
+    Bisection on ``g`` needs no bounds on ``z``, whose optimum scales as 1/volatility.
+    """
+    lmax = float(losses.max())
+    if np.mean(losses == lmax) >= alpha:
+        return lmax
+    centred = losses - lmax  # <= 0, so exp() never overflows
+    log_alpha = math.log(alpha)
 
-        if exp_term <= 0 or (1 - alpha) <= 0:
-            return float("inf")
+    def g(z: float) -> float:
+        w = np.exp(z * centred)
+        total = float(w.sum())
+        k = z * lmax + math.log(total / len(losses))
+        return z * float(w @ losses) / total - k + log_alpha
 
-        return float((1 / z) * np.log(exp_term / (1 - alpha)))
-
-    # Optimize to find minimum
-    try:
-        # Search over a reasonable range of z values
-        result = optimize.minimize_scalar(
-            evar_objective,
-            bounds=(0.01, 100),
-            method="bounded",
-        )
-
-        if result.success:
-            return -float(result.fun)
+    lo, hi = 0.0, 1.0 / float(losses.std())
+    while g(hi) < 0:
+        lo, hi = hi, hi * 2
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        if g(mid) < 0:
+            lo = mid
         else:
-            # Fallback to CVaR if optimization fails
-            return _fallback_cvar(returns, confidence)
-
-    except (ValueError, RuntimeWarning, FloatingPointError):
-        return _fallback_cvar(returns, confidence)
-
-
-def _fallback_cvar(returns: pl.Series, confidence: float) -> float:
-    """Calculate CVaR as fallback for EVaR."""
-    returns_np = returns.to_numpy()
-    q = np.percentile(returns_np, (1 - confidence) * 100)
-    tail = returns_np[returns_np <= q]
-
-    if len(tail) == 0:
-        return 0.0
-
-    return float(np.mean(tail))
+            hi = mid
+    k = hi * lmax + math.log(float(np.exp(hi * centred).mean()))
+    return (k - log_alpha) / hi
 
 
 def modified_var(

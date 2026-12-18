@@ -26,6 +26,7 @@ from nanuquant.institutional.portfolio import (
 from nanuquant.institutional.robustness import (
     PSRResult,
     deflated_sharpe_ratio,
+    expected_max_sharpe,
     minimum_track_record_length,
     probabilistic_sharpe_ratio,
 )
@@ -53,6 +54,7 @@ from nanuquant.institutional.volatility import (
 __all__ = [
     # Robustness metrics
     "deflated_sharpe_ratio",
+    "expected_max_sharpe",
     "probabilistic_sharpe_ratio",
     "minimum_track_record_length",
     "newey_west_se",

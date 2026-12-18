@@ -7,6 +7,7 @@ beyond standard QuantStats functionality for systematic trading evaluation.
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -173,12 +174,19 @@ def cpc_index(returns: pl.Series) -> float:
     return float(profit_factor(returns) * win_rate(returns) * payoff_ratio(returns))
 
 
-def serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float:
+def serenity_index(
+    returns: pl.Series,
+    *,
+    risk_free_rate: float = 0.0,
+    periods_per_year: int | None = None,
+    cvar_method: Literal["parametric", "empirical"] = "parametric",
+) -> float:
     """Calculate the Serenity index.
 
-    QuantStats' ``serenity_index`` formula: ``(sum(r) - rf) / (ulcer_index * pitfall)``,
-    where ``pitfall = -cvar(drawdowns) / std(r)`` penalises deep tail drawdowns
-    relative to everyday volatility. Higher is better.
+    QuantStats' ``serenity_index`` formula, ``(sum(r) - rf) / (ulcer_index * pitfall)``,
+    except that ``rf`` is the summed per-period risk-free return,
+    ``n * rate / periods_per_year``. Here ``pitfall = -cvar(drawdowns) / std(r)``
+    penalises deep tail drawdowns relative to everyday volatility. Higher is better.
 
     Matches QuantStats for series that start with a non-negative return. Drawdown is
     measured from the starting capital (see :func:`to_drawdown_series`), so a series that
@@ -189,7 +197,15 @@ def serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float:
     returns : pl.Series
         Period returns.
     risk_free_rate : float, default 0.0
-        Flat amount subtracted from the summed return (QuantStats convention).
+        Annual risk-free rate, de-annualised as ``rate / periods_per_year`` per
+        period. (QuantStats subtracts the rate once from the sum instead.)
+    periods_per_year : int, optional
+        Periods per year for de-annualising the rate. If None, uses config default.
+    cvar_method : {"parametric", "empirical"}, default "parametric"
+        How ``cvar(drawdowns)`` is taken. ``"parametric"``: :func:`cvar` at 95% (the
+        mean of drawdowns at or below the normal VaR). ``"empirical"``: the mean of the
+        ``floor(0.05 m) + 1`` lowest values of the drawdown series with a leading 0 for
+        inception, ``m`` being that series' length (n + 1).
 
     Returns
     -------
@@ -199,16 +215,26 @@ def serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float:
     """
     from nanuquant.core.risk import cvar, to_drawdown_series, ulcer_index
 
+    if cvar_method not in ("parametric", "empirical"):
+        raise ValueError(f"cvar_method must be 'parametric' or 'empirical', got {cvar_method!r}")
+
     returns = validate_returns(returns)
     if returns.is_empty():
         return 0.0
     returns = to_float_series(returns)
-    excess = float(returns.sum()) - risk_free_rate
+    ppy = periods_per_year or get_config().periods_per_year
+    excess = float(returns.sum()) - len(returns) * risk_free_rate / ppy
     std = returns.std()
     ui = ulcer_index(returns)
     if std is None or std == 0 or ui == 0:
         return float("inf") if excess > 0 else 0.0
-    pitfall = -cvar(to_drawdown_series(returns)) / float(std)
+    dd = to_drawdown_series(returns)
+    if cvar_method == "empirical":
+        tail = pl.concat([pl.Series([0.0]), dd]).sort()
+        dd_cvar = float(tail.head(int(0.05 * len(tail)) + 1).mean())  # type: ignore[arg-type]
+    else:
+        dd_cvar = cvar(dd)
+    pitfall = -dd_cvar / float(std)
     if pitfall == 0:
         return float("inf") if excess > 0 else 0.0
     return float(excess / (ui * pitfall))

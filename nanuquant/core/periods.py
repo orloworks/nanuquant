@@ -6,10 +6,17 @@ including monthly returns tables and distribution analysis across timeframes.
 
 from __future__ import annotations
 
+import calendar
+import math
+from datetime import date, timedelta
 from typing import Any
 
+import numpy as np
 import polars as pl
+from scipy import stats as scipy_stats
 
+from nanuquant.core.distribution import geometric_mean
+from nanuquant.core.timeseries import _grouped_returns, quarterly_returns, yearly_returns
 from nanuquant.core.utils import synthetic_dates, to_float_series
 from nanuquant.core.validation import (
     align_dates,
@@ -50,7 +57,7 @@ def monthly_returns(
     >>> import polars as pl
     >>> from datetime import date
     >>> returns = pl.Series([0.01, -0.02, 0.015] * 100)
-    >>> dates = pl.date_range(date(2020, 1, 1), date(2020, 10, 9), eager=True)
+    >>> dates = pl.date_range(date(2020, 1, 1), date(2020, 10, 26), eager=True)
     >>> monthly_returns(returns, dates=dates)
     shape: (10, 2)
     ...
@@ -309,3 +316,164 @@ def compare(
             "win": (returns > benchmark).cast(pl.Int32),
         }
     )
+
+
+def period_stats(returns: pl.Series, dates: pl.Series) -> dict[str, float]:
+    """Summarise calendar-month, quarter and year returns.
+
+    Each return is compounded into the calendar month, quarter and year of its
+    date. Partial first and last periods are kept.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns. Missing values are dropped with their dates.
+    dates : pl.Series
+        The date of each return.
+
+    Returns
+    -------
+    dict[str, float]
+        - expected_month, expected_year: geometric mean of the monthly / yearly
+          returns, (prod(1 + r)) ** (1 / n) - 1
+        - best_month, worst_month, best_year, worst_year
+        - avg_up_month, avg_down_month: mean of the rising / falling months
+        - month_win_rate: rising months over months with a non-zero return
+        - quarter_win_rate, year_win_rate: rising periods over all periods
+        - month_skew: sample skewness of the monthly returns (adjusted
+          Fisher-Pearson); NaN below 3 months or with no dispersion
+        - month_kurtosis: sample excess kurtosis of the monthly returns; NaN below
+          4 months or with no dispersion
+
+        Statistics over no periods are 0.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> from datetime import date
+    >>> dates = pl.Series([date(2024, 1, 31), date(2024, 2, 29), date(2024, 3, 29)])
+    >>> stats = period_stats(pl.Series([0.02, -0.01, 0.0]), dates)
+    >>> round(stats["best_month"], 6), stats["month_win_rate"], stats["quarter_win_rate"]
+    (0.02, 0.5, 1.0)
+    """
+    month_keys = {"year": pl.col("date").dt.year(), "month": pl.col("date").dt.month()}
+    months = _grouped_returns(returns, dates, month_keys, compounded=True)["return"]
+    quarters = quarterly_returns(returns, dates=dates)["return"].to_numpy()
+    years = yearly_returns(returns, dates=dates)["return"]
+    m = months.to_numpy()
+
+    def mean_or_zero(x: np.ndarray) -> float:
+        return float(x.mean()) if len(x) else 0.0
+
+    def share_up(x: np.ndarray) -> float:
+        return float((x > 0).sum() / len(x)) if len(x) else 0.0
+
+    dispersed = len(m) > 1 and float(m.std(ddof=1)) > 0
+    return {
+        "expected_month": geometric_mean(months) if len(m) else 0.0,
+        "expected_year": geometric_mean(years) if len(years) else 0.0,
+        "best_month": float(m.max()) if len(m) else 0.0,
+        "worst_month": float(m.min()) if len(m) else 0.0,
+        "best_year": float(years.max()) if len(years) else 0.0,  # type: ignore[arg-type]
+        "worst_year": float(years.min()) if len(years) else 0.0,  # type: ignore[arg-type]
+        "avg_up_month": mean_or_zero(m[m > 0]),
+        "avg_down_month": mean_or_zero(m[m < 0]),
+        "month_win_rate": share_up(m[m != 0]),
+        "quarter_win_rate": share_up(quarters),
+        "year_win_rate": share_up(years.to_numpy()),
+        "month_skew": (
+            float(scipy_stats.skew(m, bias=False)) if len(m) >= 3 and dispersed else math.nan
+        ),
+        "month_kurtosis": (
+            float(scipy_stats.kurtosis(m, bias=False)) if len(m) >= 4 and dispersed else math.nan
+        ),
+    }
+
+
+def _minus_months(day: date, months: int) -> date:
+    """Shift back by calendar months, clamping to the month's last day (Mar 31 -> Feb 28)."""
+    year, month0 = divmod(day.year * 12 + day.month - 1 - months, 12)
+    last = calendar.monthrange(year, month0 + 1)[1]
+    return day.replace(year=year, month=month0 + 1, day=min(day.day, last))
+
+
+def trailing_returns(
+    returns: pl.Series,
+    dates: pl.Series,
+    *,
+    as_of: date | None = None,
+) -> dict[str, float]:
+    """Compounded returns over trailing calendar windows ending on the last date.
+
+    Each window compounds the returns dated strictly after its base date, up to
+    and including the last date. With ``end`` the last date, the base dates are:
+    mtd, the last day of the previous month; ytd, December 31 of the previous
+    year; m3 / m6, ``end`` minus 3 / 6 calendar months; y1 / y3 / y5 / y10,
+    ``end`` minus 1 / 3 / 5 / 10 years. Shifting by months or years clamps to
+    the month's last day: May 31 minus 3 months is February 29 in a leap year,
+    and February 29 minus 1 year is February 28.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns. Missing values are dropped with their dates.
+    dates : pl.Series
+        The date of each return (``pl.Date``; datetimes are truncated to dates).
+    as_of : date, optional
+        Use only returns dated on or before this day. The windows end on the last
+        of those dates.
+
+    Returns
+    -------
+    dict[str, float]
+        Keys mtd, ytd, m3, m6, y1, y3, y5, y10. y3, y5 and y10 are annualised,
+        (1 + r) ** (1 / years) - 1. A fixed window (m3 to y10) is NaN when the
+        history starts after its base date; mtd and ytd are never NaN (0 with no
+        returns in the window). All are NaN when there are no returns.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> from datetime import date
+    >>> dates = pl.Series([date(2023, 12, 29), date(2024, 1, 2), date(2024, 2, 1)])
+    >>> result = trailing_returns(pl.Series([0.05, 0.01, 0.02]), dates)
+    >>> round(result["mtd"], 6), round(result["ytd"], 6), result["m3"]
+    (0.02, 0.0302, nan)
+    """
+    returns, aligned = align_dates(returns, dates, allow_empty=True)
+    dates = aligned if aligned is not None else dates
+    df = (
+        pl.DataFrame({"date": dates.cast(pl.Date), "r": to_float_series(returns)})
+        .sort("date", maintain_order=True)
+        .filter(pl.col("date") <= as_of if as_of is not None else pl.lit(True))
+    )
+    keys = ["mtd", "ytd", "m3", "m6", "y1", "y3", "y5", "y10"]
+    if df.is_empty():
+        return dict.fromkeys(keys, math.nan)
+
+    start: date = df["date"][0]
+    end: date = df["date"][-1]
+    bases = {
+        "mtd": end.replace(day=1) - timedelta(days=1),
+        "ytd": date(end.year - 1, 12, 31),
+        "m3": _minus_months(end, 3),
+        "m6": _minus_months(end, 6),
+        "y1": _minus_months(end, 12),
+        "y3": _minus_months(end, 36),
+        "y5": _minus_months(end, 60),
+        "y10": _minus_months(end, 120),
+    }
+    years = {"y3": 3, "y5": 5, "y10": 10}
+
+    result: dict[str, float] = {}
+    for key, base in bases.items():
+        if key not in ("mtd", "ytd") and start > base:
+            result[key] = math.nan
+            continue
+        growth = math.prod(1.0 + r for r in df.filter(pl.col("date") > base)["r"])
+        if key in years:
+            # a negative wealth has no real annualised rate
+            result[key] = growth ** (1 / years[key]) - 1 if growth >= 0 else math.nan
+        else:
+            result[key] = growth - 1
+    return result

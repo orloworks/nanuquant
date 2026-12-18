@@ -17,7 +17,8 @@ from nanuquant.config import get_config
 from nanuquant.core.distribution import kurtosis, skewness
 from nanuquant.core.utils import get_annualization_factor, to_float_series
 from nanuquant.core.validation import validate_min_length, validate_returns
-from nanuquant.institutional._helpers import _expected_max_sharpe
+
+EULER_GAMMA = 0.5772156649015329
 
 
 class PSRResult(NamedTuple):
@@ -164,11 +165,65 @@ def probabilistic_sharpe_ratio(
     return PSRResult(psr=psr, p_value=p_value)
 
 
+def expected_max_sharpe(n_trials: int, var_sharpe: float) -> float:
+    """Expected maximum Sharpe ratio of ``n_trials`` independent trials with no skill.
+
+    E[max SR] = sqrt(var_sharpe) * ((1 - gamma) * Z(1 - 1/n) + gamma * Z(1 - 1/(n*e)))
+
+    where Z is the standard normal quantile, e is Euler's number and gamma is the
+    Euler-Mascheroni constant (0.5772...). This is the benchmark the Deflated
+    Sharpe Ratio tests against.
+
+    Parameters
+    ----------
+    n_trials : int
+        Number of independent trials (backtests, strategy variants) tried.
+    var_sharpe : float
+        Variance of the Sharpe ratios across the trials, in the units of the
+        result (annualized for ``deflated_sharpe_ratio``).
+
+    Returns
+    -------
+    float
+        Expected maximum Sharpe ratio. 0 for a single trial (nothing was
+        selected) or a zero variance.
+
+    Raises
+    ------
+    ValueError
+        If ``n_trials`` < 1 or ``var_sharpe`` < 0.
+
+    References
+    ----------
+    Bailey, D. H., & Lopez de Prado, M. (2014). The deflated Sharpe ratio:
+    correcting for selection bias, backtest overfitting, and non-normality.
+    Journal of Portfolio Management, 40(5), 94-107.
+
+    Examples
+    --------
+    >>> round(expected_max_sharpe(100, 1.0), 4)
+    2.5306
+    >>> round(expected_max_sharpe(1000, 1.0), 4)
+    3.2551
+    """
+    if n_trials < 1:
+        raise ValueError(f"n_trials must be >= 1, got {n_trials}")
+    if var_sharpe < 0:
+        raise ValueError(f"var_sharpe must be >= 0, got {var_sharpe}")
+    if n_trials == 1 or var_sharpe == 0:
+        return 0.0
+    z = scipy_stats.norm.ppf
+    return float(
+        math.sqrt(var_sharpe)
+        * ((1 - EULER_GAMMA) * z(1 - 1 / n_trials) + EULER_GAMMA * z(1 - 1 / (n_trials * math.e)))
+    )
+
+
 def deflated_sharpe_ratio(
     returns: pl.Series,
     n_trials: int,
     *,
-    var_sharpe: float = 1.0,
+    var_sharpe: float,
     periods_per_year: int | None = None,
 ) -> float:
     """Calculate Deflated Sharpe Ratio (DSR).
@@ -185,10 +240,10 @@ def deflated_sharpe_ratio(
         Number of independent trials/strategies tested.
         This represents the total number of backtests run during strategy
         development, including variations that were discarded.
-    var_sharpe : float, default 1.0
-        Variance of the **annualized** Sharpe ratios across the trials (under the
-        null hypothesis). The default, 1.0, means a cross-trial standard deviation of
-        one annualized Sharpe unit.
+    var_sharpe : float
+        Variance of the **annualized** Sharpe ratios across the trials, e.g. the
+        sample variance of the trials' Sharpe ratios. Required: the result depends
+        on it strongly.
     periods_per_year : int, optional
         Number of periods per year for annualization. If None, uses config default.
 
@@ -204,10 +259,11 @@ def deflated_sharpe_ratio(
     The DSR uses the PSR framework but replaces the benchmark with the
     expected maximum Sharpe ratio from n independent trials under the null:
 
-    E[max(SR_1, ..., SR_n)] ≈ sqrt(Var) * (sqrt(2*ln(n)) -
-        (gamma + ln(ln(n) + ln(4*pi))) / (2*sqrt(2*ln(n))))
+    E[max(SR_1, ..., SR_n)] = sqrt(var_sharpe) * ((1 - gamma) * Z(1 - 1/n)
+        + gamma * Z(1 - 1/(n*e)))
 
-    where gamma is the Euler-Mascheroni constant.
+    where Z is the standard normal quantile and gamma the Euler-Mascheroni
+    constant (see ``expected_max_sharpe``).
 
     The DSR answers: "What is the probability that this strategy's Sharpe
     ratio is greater than what we'd expect from the best of n random strategies?"
@@ -225,12 +281,13 @@ def deflated_sharpe_ratio(
     >>> np.random.seed(42)
     >>> # Strong strategy
     >>> returns = pl.Series(np.random.normal(0.002, 0.02, 252))
-    >>> deflated_sharpe_ratio(returns, n_trials=100)
-    0.14...
+    >>> # 100 trials whose annualized Sharpe ratios had a standard deviation of 0.5
+    >>> deflated_sharpe_ratio(returns, n_trials=100, var_sharpe=0.25)
+    0.62...
 
     >>> # After trying 1000 strategies, a lower DSR is expected
-    >>> deflated_sharpe_ratio(returns, n_trials=1000)
-    0.03...
+    >>> deflated_sharpe_ratio(returns, n_trials=1000, var_sharpe=0.25)
+    0.48...
     """
     returns = validate_returns(returns)
     validate_min_length(returns, 3, metric="deflated_sharpe_ratio")
@@ -241,8 +298,7 @@ def deflated_sharpe_ratio(
     if var_sharpe <= 0:
         raise ValueError(f"var_sharpe must be positive, got {var_sharpe}")
 
-    # Calculate expected maximum Sharpe from n null trials
-    expected_max_sr = _expected_max_sharpe(n_trials, var_sharpe)
+    expected_max_sr = expected_max_sharpe(n_trials, var_sharpe)
 
     # Use PSR with expected max as the benchmark
     result = probabilistic_sharpe_ratio(

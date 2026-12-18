@@ -75,23 +75,25 @@ Adjusts for multiple testing (strategy selection bias).
 dsr = institutional.deflated_sharpe_ratio(
     returns: pl.Series,
     n_trials: int,
-    benchmark_sr: float = 0.0,
-    periods_per_year: int = 252
+    *,
+    var_sharpe: float,
+    periods_per_year: int | None = None,
 ) -> float
 ```
 
 **Parameters:**
 - `returns`: Series of period returns
 - `n_trials`: Number of strategy variations tested
-- `benchmark_sr`: Benchmark Sharpe ratio
-- `periods_per_year`: Annualization factor
+- `var_sharpe`: Variance of the trials' annualized Sharpe ratios (required, no default)
+- `periods_per_year`: Annualization factor (config default if None)
 
-**Returns:** Deflated Sharpe Ratio (probability 0-1)
+**Returns:** Deflated Sharpe Ratio (probability 0-1): the PSR against
+`expected_max_sharpe(n_trials, var_sharpe)`.
 
 **Example:**
 ```python
-# If you tested 100 parameter combinations
-dsr = institutional.deflated_sharpe_ratio(returns, n_trials=100)
+# If you tested 100 parameter combinations whose Sharpe ratios had a std of 0.5
+dsr = institutional.deflated_sharpe_ratio(returns, n_trials=100, var_sharpe=0.25)
 print(f"Deflated SR: {dsr:.4f}")
 ```
 
@@ -103,6 +105,24 @@ print(f"Deflated SR: {dsr:.4f}")
 **Warning:** This is critical when backtesting multiple strategy variations. A Sharpe of 2.0 found after testing 1000 variations may be pure luck.
 
 **Reference:** Bailey, D. H., & López de Prado, M. (2014). "The Deflated Sharpe Ratio."
+
+---
+
+### expected_max_sharpe
+
+Expected maximum Sharpe ratio of `n_trials` independent trials with no skill.
+
+```python
+nq.expected_max_sharpe(n_trials: int, var_sharpe: float) -> float
+```
+
+`sqrt(var_sharpe) * ((1 - g) * Z(1 - 1/N) + g * Z(1 - 1/(N e)))`, with `Z` the standard
+normal quantile and `g` the Euler-Mascheroni constant. Returns 0 for one trial or zero
+variance; raises `ValueError` for `n_trials < 1` or a negative variance.
+
+```python
+nq.expected_max_sharpe(100, 1.0)  # 2.5306
+```
 
 ---
 
@@ -721,7 +741,7 @@ psr = institutional.probabilistic_sharpe_ratio(returns, benchmark_sr=0.0)
 print(f"PSR (SR > 0): {psr.psr:.2%}")
 
 # 2. Adjust for multiple testing
-dsr = institutional.deflated_sharpe_ratio(returns, n_trials=50)
+dsr = institutional.deflated_sharpe_ratio(returns, n_trials=50, var_sharpe=0.25)
 print(f"DSR (after 50 trials): {dsr:.2%}")
 
 # 3. Check required track record

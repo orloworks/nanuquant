@@ -64,6 +64,28 @@ Per-period geometric mean return:
 
 $$G = \left(\prod_{t=1}^{n}(1 + r_t)\right)^{\frac{1}{n}} - 1$$
 
+### Trailing Returns
+
+For an end date $T$ (the last date on or before `as_of`), each window has a base date $B$
+and compounds the returns dated strictly after it:
+
+$$R_{window} = \prod_{B < t \leq T}(1 + r_t) - 1$$
+
+- MTD: $B$ = last day of the previous month. YTD: $B$ = 31 December of the previous year.
+- 3M, 6M, 1Y, 3Y, 5Y, 10Y: $B = T$ minus that many months, clamped to the month end
+  (31 May minus 3 months is 29 February in a leap year; 29 February 2024 minus 1 year is
+  28 February 2023).
+- A fixed window is NaN when the first return is dated after $B$ (the history does not
+  cover it). MTD and YTD are always reported.
+- 3Y, 5Y and 10Y are annualised: $(1 + R)^{1/years} - 1$.
+
+### Period Statistics
+
+`period_stats` compounds returns into calendar months, quarters and years. Expected month
+and year are geometric means of those period returns. Win rates are the share of
+periods with a positive return among periods with a nonzero return. Monthly skewness and
+kurtosis use the bias-corrected estimators below.
+
 ---
 
 ## Risk Metrics
@@ -87,34 +109,35 @@ Standard deviation of returns below a threshold (MAR):
 
 $$\sigma_d = \sqrt{\frac{1}{n}\sum_{t=1}^{n}\min(r_t - MAR, 0)^2}$$
 
-Where MAR = Minimum Acceptable Return (often 0 or the risk-free rate)
+Where MAR = Minimum Acceptable Return (often 0 or the risk-free rate). The sum runs over
+all $n$ periods, and the result is annualised as $\sigma_d \sqrt{k}$.
 
 ### Value at Risk (VaR)
 
+VaR is reported as a signed return: a loss is negative.
+
 **Parametric VaR** (assuming normal distribution):
 
-$$VaR_\alpha = -(\mu + z_\alpha \cdot \sigma)$$
+$$VaR_\alpha = \mu + z_{1-\alpha} \cdot \sigma$$
 
 Where:
 - $\mu$ = Mean return
-- $\sigma$ = Standard deviation
-- $z_\alpha$ = Z-score for confidence level (e.g., -1.645 for 95%)
+- $\sigma$ = Sample standard deviation
+- $z_{1-\alpha}$ = Standard normal quantile at $1-\alpha$ (-1.645 for 95%)
 
 **Historical VaR:**
 
-$$VaR_\alpha = -\text{Percentile}_{1-\alpha}(r_1, r_2, ..., r_n)$$
+$$VaR_\alpha = \text{Percentile}_{1-\alpha}(r_1, r_2, ..., r_n)$$
+
+(linear interpolation between order statistics).
 
 ### Conditional VaR (Expected Shortfall)
 
-Expected loss given that the loss exceeds VaR:
+Mean of the returns at or below the parametric VaR, also signed:
 
-$$CVaR_\alpha = -E[r | r < -VaR_\alpha]$$
+$$CVaR_\alpha = E[r \mid r \leq VaR_\alpha]$$
 
-**For normal distribution:**
-
-$$CVaR_\alpha = \mu + \sigma \cdot \frac{\phi(z_\alpha)}{\Phi(z_\alpha)}$$
-
-Where $\phi$ and $\Phi$ are the PDF and CDF of the standard normal.
+If no return falls at or below the VaR (small samples), the worst return is used.
 
 ### Cornish-Fisher VaR
 
@@ -127,7 +150,8 @@ Where:
 - $S$ = Skewness
 - $K$ = Excess kurtosis
 
-Then: $VaR_{CF} = -(\mu + z_{CF} \cdot \sigma)$
+Here $z = z_{1-\alpha}$, and $S$ and $K$ are the bias-corrected sample skewness and excess
+kurtosis. Then: $VaR_{CF} = \mu + z_{CF} \cdot \sigma$ (signed, like parametric VaR).
 
 ### Maximum Drawdown
 
@@ -142,11 +166,20 @@ two agree whenever $r_1 \geq 0$. Once $W_t \leq 0$ (ruin), $DD$ is -100% from th
 
 ### Ulcer Index
 
-Root mean square of drawdowns:
+Root mean square of drawdowns, with an $n-1$ denominator (as in QuantStats):
 
-$$UI = \sqrt{\frac{1}{n}\sum_{t=1}^{n}D_t^2}$$
+$$UI = \sqrt{\frac{1}{n-1}\sum_{t=1}^{n}DD_t^2}$$
 
-Where $D_t$ = Drawdown at time t (as a positive percentage)
+Where $DD_t$ = Drawdown at time t as a fraction (defined above)
+
+### Drawdown Episodes
+
+`drawdown_stats` splits the wealth path into episodes. An episode starts when wealth falls
+below its running peak and ends on the first period that sets a strictly new peak; a
+return to exactly the old peak does not end it. Its depth is the lowest $DD_t$ inside it
+and its length is the number of periods after the peak, up to but not including the
+period that sets the new peak.
+An episode still open at the end counts every period after its peak.
 
 ---
 
@@ -156,19 +189,20 @@ Where $D_t$ = Drawdown at time t (as a positive percentage)
 
 Excess return per unit of total risk:
 
-$$SR = \frac{\bar{r}_{excess}}{\sigma} \cdot \sqrt{k} = \frac{CAGR - r_f}{\sigma_{annual}}$$
+$$SR = \frac{\bar{x}}{\sigma_x} \cdot \sqrt{k}, \qquad x_t = r_t - \frac{r_f}{k}$$
 
 Where:
-- $\bar{r}_{excess}$ = Mean excess return over risk-free rate
-- $r_f$ = Risk-free rate (annualized)
+- $x_t$ = Per-period excess return; an annual rate $r_f$ is de-annualised as $r_f/k$
+  (a per-period risk-free series is subtracted as is)
+- $\sigma_x$ = Sample standard deviation of $x$
 
 ### Sortino Ratio
 
 Excess return per unit of downside risk:
 
-$$Sortino = \frac{CAGR - r_f}{\sigma_d}$$
+$$Sortino = \frac{\bar{x}}{\sqrt{\frac{1}{n}\sum_{t=1}^{n}\min(x_t, 0)^2}} \cdot \sqrt{k}$$
 
-Where $\sigma_d$ = Annualized downside deviation
+With $x_t$ the per-period excess return, as for Sharpe.
 
 ### Calmar Ratio
 
@@ -188,18 +222,25 @@ Where:
 
 **Discrete approximation:**
 
-$$\Omega = \frac{\sum_{r_t > \theta}(r_t - \theta)}{\sum_{r_t < \theta}(\theta - r_t)}$$
+$$\Omega = \frac{\sum_{x_t > \tau}(x_t - \tau)}{\sum_{x_t < \tau}(\tau - x_t)}, \qquad \tau = (1 + \theta)^{1/k} - 1$$
+
+Where $x_t$ is the per-period excess return and $\theta$ an annual threshold converted to a
+per-period one.
 
 ### Information Ratio
 
-Excess return over benchmark per unit of tracking error:
+Mean active return per unit of tracking error, per period (not annualised):
 
-$$IR = \frac{R_p - R_b}{\sigma_{tracking}}$$
+$$IR = \frac{\overline{r_p - r_b}}{\sigma(r_p - r_b)}$$
 
-Where:
-- $R_p$ = Portfolio return (annualized)
-- $R_b$ = Benchmark return (annualized)
-- $\sigma_{tracking} = \sigma(r_p - r_b) \cdot \sqrt{k}$ = Annualized tracking error
+$\sigma$ is the sample standard deviation. Multiply by $\sqrt{k}$ for an annual figure.
+
+### Ulcer Performance Index
+
+$$UPI = \frac{\prod_{t=1}^{n}(1 + x_t) - 1}{UI}$$
+
+With $x_t$ the per-period excess return ($r_f/k$ subtracted each period). QuantStats
+subtracts the annual rate once instead, so the two differ when $r_f \neq 0$.
 
 ### Treynor Ratio
 
@@ -218,7 +259,9 @@ $$r_t = \alpha + \beta \cdot r_{benchmark,t} + \epsilon_t$$
 
 $$\beta = \frac{Cov(r, r_b)}{Var(r_b)}$$
 
-$$\alpha = (\bar{r} - r_f) - \beta \cdot (\bar{r}_b - r_f)$$
+$$\alpha = \left(\bar{r} - \beta \cdot \bar{r}_b\right) \cdot k$$
+
+No risk-free rate enters alpha (as in QuantStats).
 
 ### Kelly Criterion
 
@@ -231,10 +274,6 @@ Where:
 - $q$ = Probability of loss = 1 - p
 - $b$ = Win/loss ratio (payoff ratio)
 
-**Alternative (continuous) form:**
-
-$$f^* = \frac{\mu - r_f}{\sigma^2}$$
-
 ---
 
 ## Distribution Statistics
@@ -243,7 +282,9 @@ $$f^* = \frac{\mu - r_f}{\sigma^2}$$
 
 Measure of asymmetry (third standardized moment):
 
-$$Skew = \frac{E[(r - \mu)^3]}{\sigma^3} = \frac{\frac{1}{n}\sum(r_t - \bar{r})^3}{\left(\frac{1}{n}\sum(r_t - \bar{r})^2\right)^{3/2}}$$
+$$g_1 = \frac{\frac{1}{n}\sum(r_t - \bar{r})^3}{\left(\frac{1}{n}\sum(r_t - \bar{r})^2\right)^{3/2}}, \qquad Skew = \frac{\sqrt{n(n-1)}}{n-2} \, g_1$$
+
+The bias-corrected (adjusted Fisher-Pearson) estimator, `scipy.stats.skew(bias=False)`.
 
 - Positive: Right tail longer (large gains more likely)
 - Negative: Left tail longer (large losses more likely)
@@ -252,7 +293,9 @@ $$Skew = \frac{E[(r - \mu)^3]}{\sigma^3} = \frac{\frac{1}{n}\sum(r_t - \bar{r})^
 
 Measure of tail heaviness (fourth standardized moment - 3):
 
-$$Kurt = \frac{E[(r - \mu)^4]}{\sigma^4} - 3$$
+$$g_2 = \frac{\frac{1}{n}\sum(r_t - \bar{r})^4}{\left(\frac{1}{n}\sum(r_t - \bar{r})^2\right)^{2}} - 3, \qquad Kurt = \frac{n-1}{(n-2)(n-3)}\left((n+1)\,g_2 + 6\right)$$
+
+The bias-corrected estimator, `scipy.stats.kurtosis(bias=False)`.
 
 - Positive: Fat tails (extreme events more likely than normal)
 - Zero: Normal distribution
@@ -264,7 +307,7 @@ Test for normality based on skewness and kurtosis:
 
 $$JB = \frac{n}{6}\left(S^2 + \frac{K^2}{4}\right)$$
 
-Under null hypothesis of normality: $JB \sim \chi^2_2$
+With the uncorrected $S = g_1$ and $K = g_2$. Under null hypothesis of normality: $JB \sim \chi^2_2$
 
 ---
 
@@ -294,33 +337,37 @@ Where:
 - $WR$ = Win Rate
 - $PR$ = Payoff Ratio = $\frac{|\bar{W}|}{|\bar{L}|}$
 
-### Smart Sharpe (Lo Adjustment)
+### Serenity Index
 
-Adjusts for autocorrelation:
+$$Serenity = \frac{\sum_{t=1}^{n} r_t - n \cdot r_f / k}{UI \cdot pitfall}, \qquad pitfall = \frac{-CVaR(DD)}{\sigma}$$
 
-$$SR_{adj} = SR \times \sqrt{\frac{1}{1 + \sum_{k=1}^{q}(2 - \frac{2k}{q+1})\rho_k}}$$
+Where $CVaR(DD)$ is the CVaR of the drawdown series and $\sigma$ the standard deviation of
+returns.
 
-Where $\rho_k$ = Autocorrelation at lag k
+### Smart Sharpe (Autocorrelation Penalty)
 
-**Reference:** Lo, A. W. (2002). "The Statistics of Sharpe Ratios."
+Divides the Sharpe ratio by the QuantStats autocorrelation penalty:
+
+$$SR_{smart} = \frac{SR}{\sqrt{1 + 2\sum_{j=1}^{n-1}\frac{n-j}{n}\,|\rho_1|^{j}}}$$
+
+Where $\rho_1$ = Lag-1 autocorrelation of the returns
 
 ### K-Ratio
 
-Measures consistency of equity curve:
+Measures consistency of the equity curve. Regress the cumulative sum of returns
+$\sum_{s \leq t} r_s$ on $t = 0, \ldots, n-1$:
 
-$$K = \frac{\text{Slope of equity curve}}{\text{Standard error of slope}}$$
+$$K = \frac{\hat{b}}{SE(\hat{b})}$$
 
-A regression of cumulative returns against time is performed, and K-ratio is the t-statistic of the slope.
+the t-statistic of the slope.
 
 ### Risk of Ruin
 
-Simple approximation:
-
-$$RoR = \left(\frac{1 - Edge}{1 + Edge}\right)^{Units}$$
+$$RoR = \left(\frac{1 - p}{1 + p}\right)^{n}$$
 
 Where:
-- $Edge = p \cdot \frac{W}{L} - (1-p)$
-- $Units$ = Number of "betting units" until ruin
+- $p$ = Win rate
+- $n$ = Number of periods
 
 ---
 
@@ -336,8 +383,12 @@ Where:
 - $\hat{SR}$ = Observed Sharpe ratio
 - $SR^*$ = Benchmark Sharpe ratio
 - $\hat{\gamma}_3$ = Sample skewness
-- $\hat{\gamma}_4$ = Sample kurtosis
+- $\hat{\gamma}_4$ = Sample kurtosis (non-excess; the code uses excess kurtosis $K$ and
+  $1 + \frac{1}{2}\hat{SR}^2 - \hat{\gamma}_3\hat{SR} + \frac{K}{4}\hat{SR}^2$, which is the same)
 - $n$ = Number of observations
+
+$\hat{SR}$ is per period (not annualised); an annual benchmark $SR^*$ is divided by
+$\sqrt{k}$ first.
 
 **Reference:** Bailey, D. H., & López de Prado, M. (2012).
 
@@ -347,13 +398,20 @@ Adjusts PSR for multiple testing:
 
 $$DSR = PSR(SR^*_0)$$
 
-Where $SR^*_0$ is the expected maximum Sharpe under null:
+Where $SR^*_0$ is the expected maximum Sharpe of $N$ independent trials under the null
+(`expected_max_sharpe`):
 
-$$E[\max\{SR_1, ..., SR_N\}] \approx \sqrt{V[\{SR_k\}]} \cdot \left((1-\gamma)Z^{-1}(1-\frac{1}{N}) + \gamma Z^{-1}(1-\frac{1}{N}e^{-1})\right)$$
+$$E[\max\{SR_1, ..., SR_N\}] \approx \sqrt{V[\{SR_k\}]} \cdot \left((1-\gamma)Z^{-1}\left(1-\frac{1}{N}\right) + \gamma Z^{-1}\left(1-\frac{1}{Ne}\right)\right)$$
+
+$\gamma \approx 0.5772$ is the Euler-Mascheroni constant and $Z^{-1}$ the standard normal
+quantile; the value is 0 for $N = 1$. $V[\{SR_k\}]$, the variance of the trials' annualised
+Sharpe ratios, has no default and must be passed.
 
 ### Minimum Track Record Length
 
-$$MinTRL = 1 + \left[1 - \hat{\gamma}_3 \hat{SR} + \frac{\hat{\gamma}_4-1}{4}\hat{SR}^2\right] \times \left(\frac{Z_\alpha}{\hat{SR} - SR^*}\right)^2$$
+$$MinTRL = \left\lceil 1 + \left[1 - \hat{\gamma}_3 \hat{SR} + \frac{\hat{\gamma}_4-1}{4}\hat{SR}^2\right] \times \left(\frac{Z_\alpha}{\hat{SR} - SR^*}\right)^2 \right\rceil$$
+
+In periods, with per-period Sharpe ratios as for PSR.
 
 ### GARCH(1,1) Model
 

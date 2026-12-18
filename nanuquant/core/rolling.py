@@ -45,7 +45,7 @@ def _mask_pair(returns: pl.Series, benchmark: pl.Series) -> tuple[pl.Series, pl.
 def rolling_volatility(
     returns: pl.Series,
     *,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
     annualize: bool = True,
 ) -> pl.Series:
@@ -57,8 +57,8 @@ def rolling_volatility(
     ----------
     returns : pl.Series
         Period returns.
-    rolling_period : int, default 126
-        Window size for rolling calculation (6 months for daily data).
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
     periods_per_year : int, optional
         Periods per year for annualization. Defaults to the global config (252).
         Pass ``periods_per_year=365`` to match QuantStats' default.
@@ -78,6 +78,8 @@ def rolling_volatility(
     shape: (250,)
     ...
     """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
     returns = validate_returns(returns, allow_empty=True, drop_nulls=False)
     if returns.is_empty() or len(returns) < rolling_period:
         return pl.Series("rolling_volatility", [None] * len(returns), dtype=pl.Float64)
@@ -103,7 +105,7 @@ def rolling_sharpe(
     returns: pl.Series,
     *,
     risk_free_rate: RiskFree = 0.0,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
     annualize: bool = True,
 ) -> pl.Series:
@@ -119,8 +121,8 @@ def rolling_sharpe(
         Annualized risk-free rate, or a cash proxy's per-period returns aligned with
         ``returns`` (see :func:`nanuquant.excess_returns`); a missing value nulls every
         window that contains it.
-    rolling_period : int, default 126
-        Window size for rolling calculation.
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
     periods_per_year : int, optional
         Periods per year for annualization. Defaults to the global config (252).
         Pass ``periods_per_year=365`` to match QuantStats' default.
@@ -140,6 +142,8 @@ def rolling_sharpe(
     shape: (250,)
     ...
     """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
     excess = excess_returns(returns, risk_free_rate, periods_per_year=periods_per_year)
     if excess.is_empty() or len(excess) < rolling_period:
         return pl.Series("rolling_sharpe", [None] * len(excess), dtype=pl.Float64)
@@ -167,7 +171,7 @@ def rolling_sortino(
     returns: pl.Series,
     *,
     risk_free_rate: RiskFree = 0.0,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
     annualize: bool = True,
 ) -> pl.Series:
@@ -186,8 +190,8 @@ def rolling_sortino(
         Annualized risk-free rate, or a cash proxy's per-period returns aligned with
         ``returns`` (see :func:`nanuquant.excess_returns`); a missing value nulls every
         window that contains it.
-    rolling_period : int, default 126
-        Window size for rolling calculation.
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
     periods_per_year : int, optional
         Periods per year for annualization. Defaults to the global config (252).
         Pass ``periods_per_year=365`` to match QuantStats' default.
@@ -212,6 +216,8 @@ def rolling_sortino(
     shape: (250,)
     ...
     """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
     adjusted = excess_returns(returns, risk_free_rate, periods_per_year=periods_per_year)
     if adjusted.is_empty() or len(adjusted) < rolling_period:
         return pl.Series("rolling_sortino", [None] * len(adjusted), dtype=pl.Float64)
@@ -244,7 +250,7 @@ def rolling_beta(
     returns: pl.Series,
     benchmark: pl.Series,
     *,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
 ) -> pl.Series:
     """Calculate rolling beta relative to benchmark.
 
@@ -257,8 +263,8 @@ def rolling_beta(
         Strategy period returns.
     benchmark : pl.Series
         Benchmark period returns.
-    rolling_period : int, default 126
-        Window size for rolling calculation.
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
 
     Returns
     -------
@@ -282,6 +288,8 @@ def rolling_beta(
     shape: (250,)
     ...
     """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
     returns, benchmark = _mask_pair(returns, benchmark)
 
     if returns.is_empty() or len(returns) < rolling_period:
@@ -321,7 +329,7 @@ def rolling_greeks(
     returns: pl.Series,
     benchmark: pl.Series,
     *,
-    rolling_period: int = 126,
+    rolling_period: int | None = None,
     periods_per_year: int | None = None,
 ) -> pl.DataFrame:
     """Calculate rolling alpha and beta relative to benchmark.
@@ -338,8 +346,8 @@ def rolling_greeks(
         Strategy period returns.
     benchmark : pl.Series
         Benchmark period returns.
-    rolling_period : int, default 126
-        Window size for rolling calculation (6 months for daily data).
+    rolling_period : int, optional
+        Window size. If None, uses the config's ``rolling_window`` (126 by default).
     periods_per_year : int, optional
         Periods per year for annualization. Defaults to the global config (252).
         Pass ``periods_per_year=365`` to match QuantStats' default.
@@ -369,6 +377,8 @@ def rolling_greeks(
     >>> greeks.columns
     ['rolling_alpha', 'rolling_beta']
     """
+    if rolling_period is None:
+        rolling_period = get_config().rolling_window
     returns, benchmark = _mask_pair(returns, benchmark)
 
     if returns.is_empty() or len(returns) < rolling_period:

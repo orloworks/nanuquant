@@ -109,11 +109,19 @@ nq.cpc_index(returns: pl.Series) -> float
 Measures the smoothness of equity growth relative to drawdowns (QuantStats definition).
 
 ```python
-nq.serenity_index(returns: pl.Series, *, risk_free_rate: float = 0.0) -> float
+nq.serenity_index(
+    returns: pl.Series,
+    *,
+    risk_free_rate: float = 0.0,
+    periods_per_year: int | None = None,
+    cvar_method: Literal["parametric", "empirical"] = "parametric",
+) -> float
 ```
 
-**Formula:** `(sum(returns) - rf) / (ulcer_index * pitfall)`, where
+**Formula:** `(sum(returns) - n * rf / periods_per_year) / (ulcer_index * pitfall)`, where
 `pitfall = -cvar(drawdown_series) / std(returns)` penalises deep tail drawdowns.
+`cvar_method="parametric"` takes `cvar` at 95%; `"empirical"` takes the mean of the
+`floor(0.05 m) + 1` lowest drawdowns, with a leading 0 for inception (`m = n + 1`).
 
 **Returns:** Serenity index (higher = smoother equity curve)
 

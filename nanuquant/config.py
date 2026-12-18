@@ -26,8 +26,8 @@ class MetricsConfig:
         Confidence level for Value at Risk calculations.
         Default is 0.95 (95% confidence).
     rolling_window : int
-        Default window size for rolling calculations.
-        Default is 252 (1 year of daily data).
+        Default window size for the rolling metrics.
+        Default is 126 (6 months of daily data).
     mar : float
         Minimum Acceptable Return for Sortino ratio and related metrics.
         Default is 0.0.
@@ -46,7 +46,7 @@ class MetricsConfig:
     periods_per_year: int = 252
     frequency: FrequencyType = "D"
     var_confidence: float = 0.95
-    rolling_window: int = 252
+    rolling_window: int = 126
     mar: float = 0.0
     ddof: int = 1
 

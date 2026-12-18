@@ -97,6 +97,7 @@ institutional.garch_volatility(returns)
 institutional.cornish_fisher_var(returns)
 
 # Portfolio
+institutional.holdings_returns(returns_df, weights)  # current book's returns -> any metric
 institutional.marginal_contribution_to_risk(returns_df, weights)
 institutional.ledoit_wolf_covariance(returns_df)
 ```

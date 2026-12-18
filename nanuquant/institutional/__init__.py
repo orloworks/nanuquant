@@ -18,6 +18,7 @@ from nanuquant.institutional.portfolio import (
     LedoitWolfResult,
     MCRResult,
     correlation_from_covariance,
+    holdings_returns,
     ledoit_wolf_covariance,
     marginal_contribution_to_risk,
     portfolio_volatility,
@@ -74,6 +75,7 @@ __all__ = [
     "modified_var",
     "parametric_var",
     # Portfolio metrics
+    "holdings_returns",
     "marginal_contribution_to_risk",
     "ledoit_wolf_covariance",
     "portfolio_volatility",

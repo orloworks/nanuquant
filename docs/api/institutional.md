@@ -318,6 +318,34 @@ directly with `nq.var` and `nq.cvar`; EVaR is the most conservative of the three
 
 Module: `nanuquant.institutional.portfolio`
 
+### holdings_returns
+
+The returns the current holdings would have earned over the assets' history (historical simulation with constant weights). Metrics on a strategy's own returns describe what it held in the past; pass this series to any return metric to measure what it holds now.
+
+```python
+series = institutional.holdings_returns(
+    returns_matrix: pl.DataFrame,
+    weights: list[float]
+) -> pl.Series
+```
+
+**Parameters:**
+- `returns_matrix`: DataFrame with asset returns as columns
+- `weights`: Position value / NAV per column. Signed and not renormalised: a sum above 1 is leverage, below 1 holds the rest in cash at a zero return
+
+Rows where an asset with a non-zero weight is missing are dropped; zero-weight assets never drop a row.
+
+**Example:**
+```python
+book = institutional.holdings_returns(returns_df, [0.6, -0.2, 0.5])
+institutional.historical_var(book, confidence=0.99)        # 1-day 99% VaR of the current book
+institutional.historical_var(book, confidence=0.99) * nav  # in currency
+```
+
+**Limits:** constant weights are exact for a one-period horizon and an approximation over longer ones. Linear positions only: options need a delta or full revaluation.
+
+---
+
 ### marginal_contribution_to_risk
 
 Decompose portfolio risk by asset contribution.

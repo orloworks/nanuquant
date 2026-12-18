@@ -166,6 +166,62 @@ def marginal_contribution_to_risk(
     )
 
 
+def holdings_returns(
+    returns_matrix: pl.DataFrame,
+    weights: list[float] | np.ndarray,
+) -> pl.Series:
+    """Returns the current holdings would have earned over the matrix's history.
+
+    Historical simulation of today's book: each row's portfolio return is
+    ``sum(w_i * r_i)`` with the weights held constant. Pass the result to any
+    return-based metric (``historical_var``, ``cvar``, ``volatility``...) to get
+    that metric for what is held now rather than for what was held then.
+
+    Parameters
+    ----------
+    returns_matrix : pl.DataFrame
+        DataFrame where each column is an asset's return series.
+    weights : list[float] or np.ndarray
+        Position value / NAV for each asset, in column order. Signed (negative is
+        short) and not renormalised: a sum above 1 is leverage, below 1 holds the
+        remainder in cash at a zero return.
+
+    Returns
+    -------
+    pl.Series
+        Portfolio return per row. Rows where an asset with a non-zero weight is
+        missing are dropped; assets with zero weight never drop a row.
+
+    Notes
+    -----
+    Constant weights are exact for a one-period horizon and an approximation
+    over longer ones (real weights drift with prices). Linear positions only:
+    options need a delta or full revaluation.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> returns = pl.DataFrame({"A": [0.01, -0.02, 0.03], "B": [0.02, 0.01, -0.01]})
+    >>> holdings_returns(returns, [0.5, 0.25]).round(6).to_list()
+    [0.01, -0.0075, 0.0125]
+    """
+    weights = np.array(weights, dtype=float)
+    n_assets = len(returns_matrix.columns)
+    if len(weights) != n_assets:
+        raise ValueError(f"Weight count ({len(weights)}) must match asset count ({n_assets})")
+    if not np.all(np.isfinite(weights)):
+        raise ValueError("Weights must be finite")
+
+    held = [c for c, w in zip(returns_matrix.columns, weights, strict=True) if w != 0]
+    if not held:
+        return pl.Series("holdings_returns", [0.0] * returns_matrix.height, dtype=pl.Float64)
+
+    clean = returns_matrix.select(
+        [pl.col(c).cast(pl.Float64).fill_nan(None) for c in held]
+    ).drop_nulls()
+    return pl.Series("holdings_returns", clean.to_numpy() @ weights[weights != 0])
+
+
 def ledoit_wolf_covariance(
     returns_matrix: pl.DataFrame,
 ) -> LedoitWolfResult:

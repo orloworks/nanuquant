@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-18
+
+### Added
+
+- **`nanuquant.institutional.holdings_returns(returns_matrix, weights)`**: the returns the current holdings would have earned over the assets' history (historical simulation, constant weights). Pass it to `historical_var`, `cvar`, `volatility` or any other return metric to measure the current book rather than the strategy's past. Weights are position value / NAV, signed and not renormalised (leverage and cash count). Rows where an asset with a non-zero weight is missing are dropped; zero-weight assets never drop a row. nanuquant-ts 2.3.0 adds the same function as `holdingsReturns`.
+
 ## [0.6.1] - 2026-12-18
 
 ### Changed

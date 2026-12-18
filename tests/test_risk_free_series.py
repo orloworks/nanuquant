@@ -52,6 +52,12 @@ class TestExcessReturns:
         with pytest.raises(MetricsError, match="length"):
             nq.excess_returns(pl.Series([0.01, 0.02]), pl.Series([0.001]))
 
+    def test_rejects_an_array_rather_than_reading_it_as_rates(self) -> None:
+        with pytest.raises(TypeError):
+            nq.excess_returns(pl.Series([0.01, 0.02]), np.array([0.001, 0.001]))  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            nq.sharpe(pl.Series([0.01, 0.02, -0.01]), risk_free_rate=[0.0] * 3)  # type: ignore[arg-type]
+
     def test_rate_zero_returns_the_returns(self) -> None:
         r = pl.Series([0.01, -0.02])
         assert nq.excess_returns(r).to_list() == r.to_list()
@@ -128,3 +134,19 @@ class TestWrappers:
         got = getattr(nq.stats, name)(sample_returns, rf=annual)
         expected = getattr(qs.stats, name)(sample_returns, rf=annual)
         assert got == pytest.approx(expected, rel=1e-9)
+        # Sparse (monthly) rates go through QuantStats' reindex + ffill/bfill.
+        monthly = annual.iloc[5::21]
+        got = getattr(nq.stats, name)(sample_returns, rf=monthly)
+        expected = getattr(qs.stats, name)(sample_returns, rf=monthly)
+        assert got == pytest.approx(expected, rel=1e-9)
+
+    @pytest.mark.parametrize("fn", [nq.smart_sharpe, nq.smart_sortino, nq.adjusted_sortino])
+    def test_rate_only_metrics_reject_a_series(self, returns: pl.Series, rf: pl.Series, fn) -> None:
+        with pytest.raises(TypeError, match="excess_returns"):
+            fn(returns, risk_free_rate=rf)
+
+    def test_stats_unsupported_rf_series_raises_not_implemented(
+        self, sample_returns: pd.Series
+    ) -> None:
+        with pytest.raises(NotImplementedError):
+            nq.stats.rolling_sharpe(sample_returns, rf=sample_returns * 0)

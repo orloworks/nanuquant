@@ -5,6 +5,8 @@ This module provides return-based metrics that match QuantStats output.
 
 from __future__ import annotations
 
+import numbers
+
 import polars as pl
 
 from nanuquant.config import get_config
@@ -48,6 +50,8 @@ def excess_returns(
     ------
     MetricsError
         If ``risk_free`` is a series whose length differs from ``returns``.
+    TypeError
+        If ``risk_free`` is neither a real number nor a ``pl.Series`` (e.g. a numpy array).
 
     Examples
     --------
@@ -64,6 +68,11 @@ def excess_returns(
                 f"Risk-free series length ({len(risk_free)}) != returns length ({len(returns)})"
             )
         return returns - validate_returns(risk_free, allow_empty=True, drop_nulls=False)
+    # An array here would broadcast and be read as annual rates: only a scalar is a rate.
+    if isinstance(risk_free, bool) or not isinstance(risk_free, numbers.Real):
+        raise TypeError(
+            f"risk_free must be a float rate or a pl.Series, got {type(risk_free).__name__}"
+        )
     ppy = periods_per_year or get_config().periods_per_year
     return returns - risk_free / get_annualization_factor(periods_per_year=ppy)
 

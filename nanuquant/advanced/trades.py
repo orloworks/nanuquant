@@ -29,6 +29,14 @@ from nanuquant.core.utils import (
 from nanuquant.core.validation import validate_returns
 
 
+def _rate_only(risk_free_rate: object) -> None:
+    # These drop nulls before calling sharpe/sortino, so a series rf would misalign.
+    if isinstance(risk_free_rate, pl.Series):
+        raise TypeError(
+            "risk_free_rate must be a rate here; pass excess_returns(returns, rf) with rate 0"
+        )
+
+
 def exposure(returns: pl.Series) -> float:
     """Calculate market exposure (percent time in market).
 
@@ -261,6 +269,7 @@ def adjusted_sortino(
     """
     from nanuquant.core.performance import sortino
 
+    _rate_only(risk_free_rate)
     returns = validate_returns(returns)
     if returns.is_empty():
         return 0.0
@@ -307,6 +316,7 @@ def smart_sharpe(
     """
     from nanuquant.core.performance import sharpe
 
+    _rate_only(risk_free_rate)
     returns = validate_returns(returns)
     if returns.is_empty() or len(returns) < 3:
         return 0.0
@@ -358,6 +368,7 @@ def smart_sortino(
     """
     from nanuquant.core.performance import sortino
 
+    _rate_only(risk_free_rate)
     returns = validate_returns(returns)
     if returns.is_empty() or len(returns) < 3:
         return 0.0

@@ -243,7 +243,7 @@ def _excess(returns: Any, rf: Any, periods: float) -> tuple[pl.Series, float]:
 
 def _unsupported(**args: Any) -> None:
     for name, value in args.items():
-        if value:
+        if np.ndim(value) or value:  # a series is unsupported too, whatever its truthiness
             raise NotImplementedError(f"nanuquant.stats does not support {name}={value!r}")
 
 

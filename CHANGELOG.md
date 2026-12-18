@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-18
+
+### Changed
+
+- A missing (null or NaN) value in a risk-free series now takes the prior period's value, and leading gaps take the first available one, instead of dropping the period (point metrics) or nulling its windows (rolling metrics). A cash proxy that skips a day shouldn't cost you a return. A risk-free series with no values at all raises `MetricsError`.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

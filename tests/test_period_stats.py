@@ -270,3 +270,17 @@ def test_new_functions_are_exported_at_top_level() -> None:
         "weekly_returns",
     ):
         assert callable(getattr(nq, name)), name
+
+
+def test_null_dates_are_dropped():
+    from datetime import date
+
+    r = pl.Series([0.01, 0.02, 0.03])
+    d = pl.Series([date(2024, 1, 2), None, date(2024, 1, 4)])
+    clean_r, clean_d = pl.Series([0.01, 0.03]), pl.Series([date(2024, 1, 2), date(2024, 1, 4)])
+    assert nq.quarterly_returns(r, dates=d).equals(nq.quarterly_returns(clean_r, dates=clean_d))
+    for fn in (nq.trailing_returns, nq.period_stats):
+        got, want = fn(r, d), fn(clean_r, clean_d)
+        assert got.keys() == want.keys()
+        for k in got:
+            assert got[k] == want[k] or (math.isnan(got[k]) and math.isnan(want[k])), (fn, k)

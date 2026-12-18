@@ -251,7 +251,7 @@ def align_dates(
     *,
     allow_empty: bool = False,
 ) -> tuple[pl.Series, pl.Series | None]:
-    """Drop missing returns together with their dates.
+    """Drop rows with a missing return or a missing date.
 
     Parameters
     ----------
@@ -265,7 +265,7 @@ def align_dates(
     Returns
     -------
     tuple[pl.Series, pl.Series | None]
-        Returns and dates restricted to the periods with a return.
+        Returns and dates restricted to the periods with both.
 
     Raises
     ------
@@ -275,7 +275,7 @@ def align_dates(
     if dates is not None and len(dates) != len(returns):
         raise ValueError(f"dates length ({len(dates)}) must match returns length ({len(returns)})")
     r = _numeric_or_raise(normalize_missing(returns))
-    keep = r.is_not_null()
+    keep = r.is_not_null() if dates is None else r.is_not_null() & dates.is_not_null()
     r = r.filter(keep)
     d = dates.filter(keep) if dates is not None else None
     if r.is_empty() and not allow_empty:

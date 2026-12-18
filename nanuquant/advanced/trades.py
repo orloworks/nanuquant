@@ -7,6 +7,7 @@ beyond standard QuantStats functionality for systematic trading evaluation.
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -178,6 +179,7 @@ def serenity_index(
     *,
     risk_free_rate: float = 0.0,
     periods_per_year: int | None = None,
+    cvar_method: Literal["parametric", "empirical"] = "parametric",
 ) -> float:
     """Calculate the Serenity index.
 
@@ -199,6 +201,11 @@ def serenity_index(
         period. (QuantStats subtracts the rate once from the sum instead.)
     periods_per_year : int, optional
         Periods per year for de-annualising the rate. If None, uses config default.
+    cvar_method : {"parametric", "empirical"}, default "parametric"
+        How ``cvar(drawdowns)`` is taken. ``"parametric"``: :func:`cvar` at 95% (the
+        mean of drawdowns at or below the normal VaR). ``"empirical"``: the mean of the
+        ``floor(0.05 m) + 1`` lowest values of the drawdown series with a leading 0 for
+        inception, ``m`` being that series' length (n + 1).
 
     Returns
     -------
@@ -207,6 +214,9 @@ def serenity_index(
         excess return.
     """
     from nanuquant.core.risk import cvar, to_drawdown_series, ulcer_index
+
+    if cvar_method not in ("parametric", "empirical"):
+        raise ValueError(f"cvar_method must be 'parametric' or 'empirical', got {cvar_method!r}")
 
     returns = validate_returns(returns)
     if returns.is_empty():
@@ -218,7 +228,13 @@ def serenity_index(
     ui = ulcer_index(returns)
     if std is None or std == 0 or ui == 0:
         return float("inf") if excess > 0 else 0.0
-    pitfall = -cvar(to_drawdown_series(returns)) / float(std)
+    dd = to_drawdown_series(returns)
+    if cvar_method == "empirical":
+        tail = pl.concat([pl.Series([0.0]), dd]).sort()
+        dd_cvar = float(tail.head(int(0.05 * len(tail)) + 1).mean())  # type: ignore[arg-type]
+    else:
+        dd_cvar = cvar(dd)
+    pitfall = -dd_cvar / float(std)
     if pitfall == 0:
         return float("inf") if excess > 0 else 0.0
     return float(excess / (ui * pitfall))

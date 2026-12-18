@@ -909,7 +909,7 @@ Keys: `expected_month`, `expected_year` (geometric means), `best_month`, `worst_
 `best_year`, `worst_year`, `avg_up_month`, `avg_down_month`, `month_win_rate`,
 `quarter_win_rate`, `year_win_rate`, `month_skew`, `month_kurtosis`.
 
-- A win rate is the share of positive periods among periods with a nonzero return.
+- The month win rate is the share of positive months among months with a nonzero return; the quarter and year win rates divide by all quarters or years.
 - Skewness and excess kurtosis are bias-corrected; NaN with fewer than 3 (4) months or
   no dispersion.
 

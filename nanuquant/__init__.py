@@ -66,6 +66,7 @@ from nanuquant.config import DEFAULT_CONFIG, MetricsConfig, get_config, set_conf
 from nanuquant.core import (
     LinearFit,
     # Returns
+    annualize,
     avg_loss,
     avg_return,
     avg_win,
@@ -103,10 +104,13 @@ from nanuquant.core import (
     kde,
     kelly_criterion,
     kurtosis,
+    levered_returns,
     linear_regression,
     log_returns,
     max_drawdown,
+    modified_dietz,
     monthly_returns,
+    mwr,
     omega,
     outlier_loss_ratio,
     outlier_win_ratio,
@@ -133,6 +137,7 @@ from nanuquant.core import (
     rolling_win_rate,
     shapiro_wilk,
     sharpe,
+    simple_dietz,
     simple_returns,
     skewness,
     sortino,
@@ -140,6 +145,7 @@ from nanuquant.core import (
     to_drawdown_series,
     trailing_returns,
     treynor_ratio,
+    twr,
     ulcer_index,
     ulcer_performance_index,
     var,
@@ -179,7 +185,16 @@ from nanuquant.institutional import (
     walk_forward_decay,
     walk_forward_windows,
 )
-from nanuquant.institutional.portfolio import effective_holdings, hhi, turnover
+from nanuquant.institutional.allocation import (
+    CovarianceResult,
+    equal_weight,
+    ewma_cov_matrix,
+    inverse_volatility,
+    sample_cov_matrix,
+    shrink_cov_matrix,
+)
+from nanuquant.institutional.portfolio import churn, effective_holdings, hhi, turnover
+from nanuquant.institutional.systemic import drawdown_correlation
 from nanuquant.namespace import MetricsNamespace  # noqa: F401
 from nanuquant.reports import (
     MetricsReport,
@@ -241,6 +256,13 @@ __all__ = [
     "profit_factor",
     "consecutive_wins",
     "consecutive_losses",
+    "levered_returns",
+    # Cash-flow returns
+    "twr",
+    "mwr",
+    "modified_dietz",
+    "simple_dietz",
+    "annualize",
     # Risk
     "volatility",
     "var",
@@ -365,6 +387,15 @@ __all__ = [
     "hhi",
     "effective_holdings",
     "turnover",
+    "churn",
+    "drawdown_correlation",
+    # Covariance and allocation
+    "sample_cov_matrix",
+    "shrink_cov_matrix",
+    "ewma_cov_matrix",
+    "equal_weight",
+    "inverse_volatility",
+    "CovarianceResult",
     "deflated_sharpe_ratio",
     "expected_max_sharpe",
     # Reports

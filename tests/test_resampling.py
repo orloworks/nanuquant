@@ -683,7 +683,10 @@ def test_chunking_does_not_change_results(monkeypatch):
         bmd = nq.bootstrap_mean_difference(x, pl.Series(B), n_resamples=60, seed=9)
         spa = nq.spa_test(CANDIDATES, n_resamples=60, block_length=4, seed=9)
         rw = nq.romano_wolf(CANDIDATES, n_resamples=60, block_length=4, seed=9)
-        return mc, bmd, spa, rw
+        sl = nq.slice_growth_bootstrap(
+            [0.1, -0.05, 0.2, 0.03, 0.07], [63, 63, 126, 63, 63], n_resamples=60, seed=9
+        )
+        return mc, bmd, spa, rw, sl
 
     whole = run()
     # 100 elements: 1-2 paths or resamples and 2 days of bands per chunk.
@@ -700,6 +703,22 @@ def test_chunking_does_not_change_results(monkeypatch):
             assert got == want
     assert chunked[1:3] == whole[1:3]
     assert chunked[3].p_values.to_list() == whole[3].p_values.to_list()
+    assert chunked[4] == whole[4]
+
+
+def test_flat_path_has_zero_volatility():
+    # numpy's std of 252 copies of 0.1 is 1.4e-17, not 0.
+    res = nq.monte_carlo(pl.Series([0.1] * 252), n_sims=20, seed=9)
+    assert res.return_to_vol.to_list() == [0.0] * 20
+
+
+def test_zero_statistic_does_not_flip_the_p_value():
+    # log1p(0.2) + log1p(-1/6) is 0 exactly but may round either side of it.
+    g, lens = [0.2, -1 / 6, 0.2, -1 / 6], [63] * 4
+    p = nq.slice_growth_bootstrap(g, lens, n_resamples=300).p_value
+    shifted = [(1 + v) * (1 + 1e-14) - 1 for v in g]
+    assert p == nq.slice_growth_bootstrap(shifted, lens, n_resamples=300).p_value
+    assert p > 0.5
 
 
 def test_seed_must_be_an_int_and_wraps_modulo_2_64():

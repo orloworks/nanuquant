@@ -3,6 +3,13 @@
 This module provides the main metrics functions for quantitative finance.
 """
 
+from nanuquant.core.cashflow import (
+    annualize,
+    modified_dietz,
+    mwr,
+    simple_dietz,
+    twr,
+)
 from nanuquant.core.distribution import (
     LinearFit,
     expected_return,
@@ -55,6 +62,7 @@ from nanuquant.core.returns import (
     consecutive_losses,
     consecutive_wins,
     excess_returns,
+    levered_returns,
     payoff_ratio,
     profit_factor,
     win_rate,
@@ -121,6 +129,13 @@ __all__ = [
     "profit_factor",
     "consecutive_wins",
     "consecutive_losses",
+    "levered_returns",
+    # Cash-flow returns
+    "twr",
+    "mwr",
+    "modified_dietz",
+    "simple_dietz",
+    "annualize",
     # Risk
     "volatility",
     "var",

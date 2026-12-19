@@ -14,6 +14,7 @@ Module: `nanuquant.institutional`
 - [Volatility Modeling](#volatility-modeling)
 - [Advanced Value at Risk](#advanced-value-at-risk)
 - [Portfolio Analytics](#portfolio-analytics)
+- [Covariance and Allocation](#covariance-and-allocation)
 - [Systemic Risk](#systemic-risk)
 - [Execution Quality](#execution-quality)
 
@@ -477,6 +478,29 @@ institutional.turnover([0.6, 0.4, 0.0], [0.5, 0.3, 0.2])      # 0.2
 
 ---
 
+### churn
+
+Per-period one-way turnover of a rebalanced portfolio, after price drift.
+
+```python
+institutional.churn(
+    weights: pl.DataFrame | np.ndarray,       # T x N target weights
+    asset_returns: pl.DataFrame | np.ndarray  # T x N asset returns
+) -> pl.Series
+```
+
+Period `t` is `0.5 * (sum_i |w_t,i - d_t,i| + |c_t - c^d_t|)`, where `d_t = w_{t-1} (1 + r_t) / (1 + w_{t-1} . r_t)` are the weights `w_{t-1}` have drifted to over period `t`, and `c = 1 - sum(w)` is the cash weight (cash earns 0; negative when levered), `c^d_t = 1 - sum(d_t)` its drifted value. The rebalance is self-financed, so this is the larger of the buys and the sells: going from 0% to 50% invested churns 0.5, from 2x to 1x leverage 1.0; for fully invested weights the cash term is 0. A period that only lets weights drift trades nothing. Row `t` of `asset_returns` is the return between the rebalances at `t - 1` and `t`. DataFrames are matched by column name, arrays by position.
+
+**Returns:** Series of length T named `churn`; the first period is 0. A period is NaN when a weight (of it or the period before) or a return in it is missing or not finite, or the portfolio is wiped out. Mean and median are left to you: `churn(w, r).mean()` is average churn per period. Also exported at the top level.
+
+```python
+w = pl.DataFrame({"A": [0.5, 0.5], "B": [0.5, 0.5]})
+r = pl.DataFrame({"A": [0.0, 0.10], "B": [0.0, -0.10]})
+institutional.churn(w, r)  # [0.0, 0.05]: A drifted to 55%, trade 5% back
+```
+
+---
+
 ### ledoit_wolf_covariance
 
 Shrinkage estimator for more stable covariance matrix.
@@ -520,6 +544,77 @@ Extract correlation matrix from covariance matrix.
 corr = institutional.correlation_from_covariance(
     covariance: np.ndarray
 ) -> np.ndarray
+```
+
+---
+
+## Covariance and Allocation
+
+Module: `nanuquant.institutional.allocation`
+
+Covariance estimators and simple allocations. Inputs are a T x N returns DataFrame or array (rows are periods, columns assets); rows with a missing value are dropped, and at least 2 rows are required.
+
+### sample_cov_matrix
+
+```python
+institutional.sample_cov_matrix(returns_matrix) -> np.ndarray  # N x N, ddof = 1
+```
+
+---
+
+### shrink_cov_matrix
+
+Ledoit-Wolf shrinkage of the sample covariance `S` toward a structured target `F`.
+
+```python
+institutional.shrink_cov_matrix(
+    returns_matrix,
+    target: Literal["diagonal", "constant_correlation"] = "diagonal",
+    *,
+    periods_per_year: int = 252
+) -> CovarianceResult
+```
+
+`Sigma = delta * F + (1 - delta) * S`, with `delta = clip((pi - rho) / (gamma * T), 0, 1)`, the Ledoit-Wolf (2003, 2004) estimator, all moments `1/T` as in the paper (`s_ij = mean_t x_ti x_tj`, demeaned `x`): `pi = sum_ij mean_t (x_ti x_tj - s_ij)^2`; `gamma = ||F - S||_F^2`; `rho = sum_i pi_ii` for the `diagonal` target (variances kept, covariances dropped), and for `constant_correlation` (every correlation set to the average `rbar`) `rho = sum_i pi_ii + sum_{i != j} (rbar / 2) (sqrt(s_jj / s_ii) theta_ii,ij + sqrt(s_ii / s_jj) theta_jj,ij)` with `theta_ii,ij = mean_t (x_ti^2 - s_ii)(x_ti x_tj - s_ij)` (2004, Appendix B). The returned matrix is the paper's `1/T` estimate scaled by `T / (T - 1)`, so its diagonal is the `ddof = 1` variance of `sample_cov_matrix`; `delta` and the correlations are the paper's. When `gamma <= 1e-20 ||S||_F^2` the target is the sample up to rounding (two assets, constant correlation) and `delta = 1`. `ledoit_wolf_covariance` (above) uses a different target and estimator.
+
+**Returns:** `CovarianceResult` NamedTuple:
+- `matrix`: the N x N covariance, per period
+- `correlation_matrix`: from `matrix`; an asset with zero variance gets 1 on the diagonal and 0 elsewhere
+- `volatilities`: annualised, `sqrt(diag * periods_per_year)`
+- `shrinkage_intensity`: `delta`
+
+---
+
+### ewma_cov_matrix
+
+Exponentially weighted covariance, recent periods weighted most.
+
+```python
+institutional.ewma_cov_matrix(
+    returns_matrix,
+    half_life: float = 63,
+    *,
+    periods_per_year: int = 252
+) -> CovarianceResult
+```
+
+`Sigma = sum_t w_t x_t x_t' / sum_t w_t`, with `w_t = lambda ** (T - 1 - t)` and `lambda = exp(-ln 2 / half_life)`. Returns are not demeaned (the zero-mean convention of RiskMetrics). `shrinkage_intensity` is 0.
+
+---
+
+### equal_weight, inverse_volatility
+
+```python
+institutional.equal_weight(n: int) -> list[float]       # [1/n] * n; [] for n = 0
+institutional.inverse_volatility(vols) -> list[float]   # (1/v_i) / sum_j (1/v_j)
+```
+
+An asset whose volatility is zero, negative, missing or NaN gets weight 0; if none has a positive volatility, equal weights.
+
+```python
+res = institutional.shrink_cov_matrix(returns_df)
+institutional.inverse_volatility(res.volatilities)
+institutional.inverse_volatility([0.1, 0.2, 0.4])  # [0.571, 0.286, 0.143]
 ```
 
 ---
@@ -578,6 +673,21 @@ ltd = institutional.lower_tail_dependence(
 - 1: Perfect tail dependence (crash together)
 
 **Use Case:** Assess diversification benefits during market stress.
+
+---
+
+### drawdown_correlation
+
+Pearson correlation of two strategies' drawdown series: whether they are under water at the same time, which return correlation can miss.
+
+```python
+institutional.drawdown_correlation(
+    returns_a: pl.Series,
+    returns_b: pl.Series
+) -> float
+```
+
+Both series are aligned first (rows where either is missing are dropped), then each is turned into its drawdown series with `to_drawdown_series` (peak starting at 1.0), and the two are correlated. **Returns** NaN when either has no drawdown (its drawdown series is constant) or fewer than 2 rows remain. Raises `BenchmarkMismatchError` on different lengths. Also exported at the top level.
 
 ---
 

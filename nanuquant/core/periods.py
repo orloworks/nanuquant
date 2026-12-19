@@ -15,8 +15,13 @@ import numpy as np
 import polars as pl
 from scipy import stats as scipy_stats
 
-from nanuquant.core.distribution import geometric_mean
-from nanuquant.core.timeseries import _grouped_returns, quarterly_returns, yearly_returns
+from nanuquant.core.distribution import geometric_mean, kurtosis, skewness
+from nanuquant.core.timeseries import (
+    _grouped_returns,
+    histogram,
+    quarterly_returns,
+    yearly_returns,
+)
 from nanuquant.core.utils import synthetic_dates, to_float_series
 from nanuquant.core.validation import (
     align_dates,
@@ -114,6 +119,7 @@ def distribution(
     *,
     dates: pl.Series | None = None,
     compounded: bool = True,
+    bins: int | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Analyze return distribution across multiple time periods.
 
@@ -129,6 +135,9 @@ def distribution(
         starting from 2020-01-01.
     compounded : bool, default True
         If True, compound returns within each period. If False, sum them.
+    bins : int, optional
+        When given, every period also carries ``'histogram'``: ``histogram(values,
+        bins=bins)`` of that period's values. Must be >= 1.
 
     Returns
     -------
@@ -142,6 +151,15 @@ def distribution(
         - 'min': minimum return
         - 'max': maximum return
         - 'count': number of periods
+        - 'median', 'p5', 'p95': 50th, 5th and 95th percentiles (linear interpolation,
+          numpy's default method)
+        - 'pct_positive': share of periods with a return strictly above 0 (a zero
+          return counts in the denominator)
+        - 'skew', 'kurtosis': :func:`nanuquant.skewness` and :func:`nanuquant.kurtosis`
+          (bias-corrected, excess kurtosis) of the values; 0.0 below 3 and 4 values
+          and for a period whose values are all equal
+        - 'histogram': only when ``bins`` is given, a ``pl.DataFrame``
+        A field with no values to compute it from is 0.0.
 
     Notes
     -----
@@ -155,7 +173,17 @@ def distribution(
     >>> dist = distribution(returns)
     >>> dist.keys()
     dict_keys(['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'])
+
+    To compare two series on the same bins, histogram both over a shared range:
+
+    >>> other = distribution(returns * 2)
+    >>> a, b = pl.Series(dist["Weekly"]["values"]), pl.Series(other["Weekly"]["values"])
+    >>> lo, hi = min(a.min(), b.min()), max(a.max(), b.max())
+    >>> hist_a = histogram(a, bins=20, range=(lo, hi))
+    >>> hist_b = histogram(b, bins=20, range=(lo, hi))
     """
+    if bins is not None and bins < 1:
+        raise ValueError(f"bins must be >= 1, got {bins}")
     if dates is None:
         dates = synthetic_dates(len(returns))
     returns, dates = align_dates(returns, dates, allow_empty=True)
@@ -201,7 +229,14 @@ def distribution(
     def compute_stats(series: pl.Series) -> dict[str, Any]:
         """Compute statistics for a series."""
         outliers = identify_outliers_iqr(series)
-        return {
+
+        def pct(q: float) -> float:
+            value = series.quantile(q, interpolation="linear")
+            return float(value) if value is not None else 0.0
+
+        empty = series.is_empty()
+        flat = empty or series.min() == series.max()  # no spread: moments undefined, report 0
+        stats = {
             "values": series.to_list(),
             "outliers": outliers.to_list(),
             "mean": float(series.mean()) if series.mean() is not None else 0.0,
@@ -209,7 +244,16 @@ def distribution(
             "min": float(series.min()) if series.min() is not None else 0.0,
             "max": float(series.max()) if series.max() is not None else 0.0,
             "count": len(series),
+            "median": pct(0.5),
+            "p5": pct(0.05),
+            "p95": pct(0.95),
+            "pct_positive": 0.0 if empty else float((series > 0).sum()) / len(series),
+            "skew": 0.0 if flat else skewness(series),
+            "kurtosis": 0.0 if flat else kurtosis(series),
         }
+        if bins is not None:
+            stats["histogram"] = histogram(series, bins=bins)
+        return stats
 
     result: dict[str, dict[str, Any]] = {}
 

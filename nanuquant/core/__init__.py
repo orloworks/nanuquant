@@ -86,6 +86,7 @@ from nanuquant.core.rolling import (
     rolling_sortino,
     rolling_volatility,
     rolling_win_rate,
+    worst_periods,
 )
 from nanuquant.core.timeseries import (
     cumulative_returns,
@@ -187,6 +188,7 @@ __all__ = [
     "rolling_greeks",
     "rolling_cagr",
     "rolling_win_rate",
+    "worst_periods",
     "rolling_correlation",
     # Period analysis
     "monthly_returns",

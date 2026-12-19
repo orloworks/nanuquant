@@ -390,6 +390,16 @@ def drawdown_stats(returns: pl.Series) -> dict[str, float]:
         - current_dd: final wealth over its running peak, minus 1
         - current_dd_days: duration of the open episode, 0 when there is none
         - episodes: number of episodes, the open one included
+        - time_underwater: share of periods whose wealth is strictly under its running
+          peak (drawdown < 0), 0.0 for an empty series
+        - avg_underwater: mean drawdown over all periods (<= 0), the periods at a peak
+          included, 0.0 for an empty series
+
+    Notes
+    -----
+    ``time_underwater`` is not ``sum(episode durations) / n``: an episode's duration
+    also counts the periods spent flat at the peak before the fall, which are not
+    under water.
 
     Examples
     --------
@@ -403,6 +413,8 @@ def drawdown_stats(returns: pl.Series) -> dict[str, float]:
     wealth = peak = 1.0
     trough = 0.0  # deepest drawdown since the current peak
     days = 0
+    underwater = 0  # periods with a drawdown strictly below 0
+    dd_sum = 0.0
     episodes: list[tuple[float, int]] = []
     for r in values:
         wealth = max(wealth * (1.0 + r), 0.0)  # wealth at or below zero is ruin
@@ -412,11 +424,18 @@ def drawdown_stats(returns: pl.Series) -> dict[str, float]:
             peak, trough, days = wealth, 0.0, 0
         else:
             days += 1
-            trough = min(trough, wealth / peak - 1.0)
+            dd = wealth / peak - 1.0
+            trough = min(trough, dd)
+            if dd < 0:
+                underwater += 1
+                dd_sum += dd
     current_dd = wealth / peak - 1.0
     open_days = days if current_dd < 0 else 0
     if trough < 0:
         episodes.append((trough, days))
+    n = len(values)
+    time_underwater = underwater / n if n else 0.0
+    avg_underwater = dd_sum / n if n else 0.0
 
     if not episodes:
         return {
@@ -428,6 +447,8 @@ def drawdown_stats(returns: pl.Series) -> dict[str, float]:
             "current_dd": current_dd,
             "current_dd_days": 0,
             "episodes": 0,
+            "time_underwater": time_underwater,
+            "avg_underwater": avg_underwater,
         }
     depths = [d for d, _ in episodes]
     durations = [n for _, n in episodes]
@@ -441,6 +462,8 @@ def drawdown_stats(returns: pl.Series) -> dict[str, float]:
         "current_dd": current_dd,
         "current_dd_days": open_days,
         "episodes": len(episodes),
+        "time_underwater": time_underwater,
+        "avg_underwater": avg_underwater,
     }
 
 

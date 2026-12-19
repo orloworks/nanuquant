@@ -153,6 +153,7 @@ from nanuquant.core import (
     weekly_returns,
     win_rate,
     worst,
+    worst_periods,
     yearly_returns,
 )
 from nanuquant.exceptions import (
@@ -309,6 +310,7 @@ __all__ = [
     "rolling_greeks",
     "rolling_cagr",
     "rolling_win_rate",
+    "worst_periods",
     "rolling_correlation",
     # Outlier detection
     "outliers",

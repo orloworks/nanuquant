@@ -15,6 +15,7 @@ Missing values keep their position: any window that contains a missing return is
 from __future__ import annotations
 
 import math
+import numbers
 
 import numpy as np
 import polars as pl
@@ -305,6 +306,78 @@ def rolling_cagr(
     cagr = (log_growth * (ann_factor / rolling_period)).exp() - 1
     result = frame.select(pl.when(ruined).then(-1.0).otherwise(cagr)).to_series()
     return result.alias("rolling_cagr")
+
+
+def worst_periods(returns: pl.Series, window: int, k: int = 5) -> pl.DataFrame:
+    """Find the ``k`` worst non-overlapping windows of ``window`` consecutive periods.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns.
+    window : int
+        Number of consecutive periods in each window (>= 1).
+    k : int, default 5
+        Number of windows to return (>= 1).
+
+    Returns
+    -------
+    pl.DataFrame
+        Columns ``start`` and ``end`` (inclusive positions in the input, Int64) and
+        ``return`` (``prod(1 + r) - 1`` over the window, Float64), worst first. Fewer
+        than ``k`` rows when fewer non-overlapping windows exist; no rows when the
+        series is shorter than ``window``.
+
+    Notes
+    -----
+    Positions are those of the input as given: a window holding a missing value is
+    skipped, and a window holding a return of -100% or worse (wealth wiped out) is -1.
+    Windows are taken greedily, worst first (on a tie, the earlier one first), skipping
+    any that shares a period with one already taken.
+
+    For every window's return rather than the worst few (e.g. for its percentiles),
+    use ``rolling_cagr(returns, rolling_period=w, periods_per_year=w)``.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> returns = pl.Series([0.01, -0.02, 0.015, -0.01, 0.02] * 100)
+    >>> worst_periods(returns, window=63, k=3)  # worst quarters of daily returns
+    shape: (3, 3)
+    ...
+    """
+    for name, value in (("window", window), ("k", k)):
+        if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < 1:
+            raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    returns = validate_returns(returns, allow_empty=True, drop_nulls=False)
+    schema = {"start": pl.Int64, "end": pl.Int64, "return": pl.Float64}
+    if len(returns) < window:
+        return pl.DataFrame(schema=schema)
+
+    values = to_float_series(returns).to_numpy()  # missing values are NaN here
+    # A window holding a NaN multiplies to NaN and is skipped; a ruined one becomes -1.
+    totals = np.prod(sliding_window_view(1.0 + values, int(window)), axis=1) - 1.0
+    ruin_count = np.concatenate([[0], np.cumsum(values <= -1)])
+    totals[(ruin_count[window:] - ruin_count[:-window] > 0) & ~np.isnan(totals)] = -1.0
+    ends = np.flatnonzero(~np.isnan(totals)) + window - 1
+    order = np.lexsort((ends, totals[ends - window + 1]))  # by return, then earlier end
+
+    occupied = np.zeros(len(values), dtype=bool)
+    taken: list[int] = []
+    for end in ends[order].tolist():
+        if not occupied[end - window + 1 : end + 1].any():
+            occupied[end - window + 1 : end + 1] = True
+            taken.append(end)
+            if len(taken) == k:
+                break
+    return pl.DataFrame(
+        {
+            "start": [e - window + 1 for e in taken],
+            "end": taken,
+            "return": [float(totals[e - window + 1]) for e in taken],
+        },
+        schema=schema,
+    )
 
 
 def rolling_win_rate(

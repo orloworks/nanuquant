@@ -1037,6 +1037,30 @@ nq.rolling_win_rate(returns: pl.Series, *, rolling_period: int | None = None) ->
 
 ---
 
+### worst_periods
+
+The worst non-overlapping windows of consecutive periods.
+
+```python
+nq.worst_periods(returns: pl.Series, window: int, k: int = 5) -> pl.DataFrame
+
+nq.worst_periods(daily_returns, window=63)  # the 5 worst 63-day stretches
+```
+
+**Returns:** DataFrame with `start`, `end` (inclusive positions in the input, Int64) and
+`return` (`prod(1 + r) - 1` over the window), worst first.
+
+- Windows are taken greedily: worst first (the earlier one on a tie), skipping any that
+  shares a period with one already taken. Fewer than `k` rows when fewer exist; no rows
+  when the series is shorter than `window`.
+- Positions are those of the input: a window holding a missing value is skipped, and a
+  window with a return of -100% or worse is -1.
+- `window` and `k` must be positive integers (`ValueError` otherwise).
+- For every window's return (e.g. its percentiles), use
+  `nq.rolling_cagr(returns, rolling_period=w, periods_per_year=w)`.
+
+---
+
 ### rolling_correlation
 
 Rolling Pearson correlation with a benchmark.
@@ -1131,8 +1155,26 @@ Keys: `mtd`, `ytd`, `m3`, `m6`, `y1`, `y3`, `y5`, `y10`.
 Return distribution by period type.
 
 ```python
-nq.distribution(returns: pl.Series, period: str = "monthly") -> pl.DataFrame
+nq.distribution(
+    returns: pl.Series,
+    *,
+    dates: pl.Series | None = None,
+    compounded: bool = True,
+    bins: int | None = None
+) -> dict[str, dict]
 ```
+
+**Returns:** a dict keyed `Daily`, `Weekly`, `Monthly`, `Quarterly`, `Yearly`. Each period
+has `values`, `outliers` (IQR rule), `mean`, `std`, `min`, `max`, `count`, `median`, `p5`,
+`p95`, `pct_positive`, `skew` and `kurtosis`.
+
+- Quantiles use linear interpolation (numpy's default).
+- `pct_positive` is the share of returns strictly above 0; zeros count in the denominator.
+- `skew` and `kurtosis` are `nq.skewness` and `nq.kurtosis` of the period's values: 0.0
+  below 3 and 4 values and for a period whose values are all equal.
+- With `bins`, every period also has `histogram`, `nq.histogram(values, bins=bins)`. To
+  compare two series on shared bins, call
+  `nq.histogram(pl.Series(dist["Weekly"]["values"]), bins=20, range=(lo, hi))` on each.
 
 ---
 
@@ -1196,7 +1238,7 @@ nq.drawdown_stats(returns: pl.Series) -> dict[str, float]
 ```
 
 Keys: `max_dd`, `max_dd_days`, `longest_dd_days`, `avg_dd`, `avg_dd_days`, `current_dd`,
-`current_dd_days`, `episodes`.
+`current_dd_days`, `episodes`, `time_underwater`, `avg_underwater`.
 
 - An episode runs from a peak in wealth (the starting capital counts) until the first
   period that sets a strictly new peak. A return to exactly the old peak does not end it.
@@ -1205,6 +1247,10 @@ Keys: `max_dd`, `max_dd_days`, `longest_dd_days`, `avg_dd`, `avg_dd_days`, `curr
   averages.
 - `max_dd_days` is the length of the deepest episode; `current_dd_days` is 0 unless the
   series ends in a drawdown.
+- `time_underwater` is the share of periods with a drawdown strictly below 0, and
+  `avg_underwater` the mean drawdown over all periods (0 at a peak); both 0.0 for an empty
+  series. `time_underwater` is not the episode days over `n`, since episodes also count
+  periods flat at the peak.
 
 ---
 

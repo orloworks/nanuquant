@@ -5,7 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.12.0] - 2026-12-18
+## [0.12.1] - 2026-12-18
+
+0.12.0 was tagged but its release build failed on one test tolerance, so it was never published; 0.12.1 includes everything below.
+
+### Fixed
+
+- A test asserted an `mwr` root to 1e-11, tighter than the solver's own tolerance (1e-10 relative to `1 + r`); on Linux the root landed 1.2e-11 away. The assertion now checks the exact root to 1e-9. No library code changed.
+
+## [0.12.0] - 2026-12-18 (not published)
 
 ### Added
 

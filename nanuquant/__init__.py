@@ -31,6 +31,7 @@ except ImportError:
 from nanuquant import indicators
 from nanuquant.advanced import (
     MeanDifferenceResult,
+    MonteCarloCalibration,
     MonteCarloResult,
     OptimalBlockLength,
     PathPermutationResult,
@@ -55,6 +56,7 @@ from nanuquant.advanced import (
 from nanuquant.advanced.resampling import (
     bootstrap_mean_difference,
     monte_carlo,
+    monte_carlo_calibration,
     optimal_block_length,
     path_permutation_drawdown,
     reality_check,
@@ -355,6 +357,7 @@ __all__ = [
     "k_ratio",
     # Resampling
     "MeanDifferenceResult",
+    "MonteCarloCalibration",
     "MonteCarloResult",
     "OptimalBlockLength",
     "PathPermutationResult",
@@ -364,6 +367,7 @@ __all__ = [
     "SpaResult",
     "bootstrap_mean_difference",
     "monte_carlo",
+    "monte_carlo_calibration",
     "optimal_block_length",
     "path_permutation_drawdown",
     "reality_check",

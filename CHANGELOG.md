@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-18
+
+### Added
+
+- **`monte_carlo_calibration(returns, *, train, test, step=None, embargo=0, mode="rolling", n_sims=2000, method="stationary", block_length=None, seed=42)`**: are the `monte_carlo` bands honest? For each `walk_forward_windows` window it runs `monte_carlo` on the train slice with a horizon of the test length (seed `splitmix64(seed, w)` for window `w`) and places the realised test return, `prod(max(1 + r, 0)) - 1`, among the simulated finals. Returns the `windows`, per-window `realized`, `simulated_median`, `pit` (mid-rank share of finals below the realised return) and `block_lengths`, plus `coverage_50` / `coverage_90` (share of windows inside the simulated p25-p75 / p5-p95, linear quantiles), `mean_pit` and the Kolmogorov-Smirnov distance of the PIT values from Uniform(0, 1). Calibrated bands give PIT values near uniform; a `mean_pit` well below 0.5 means the simulation was too optimistic, coverage below nominal means bands too narrow. No p-value: overlapping test slices make the PIT values dependent. Missing values are dropped and windows are positions in what remains; when no window fits it raises `InsufficientDataError`.
+
 ## [0.14.0] - 2026-12-18
 
 ### Added

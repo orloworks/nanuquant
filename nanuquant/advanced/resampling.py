@@ -1,5 +1,5 @@
 """Resampling tests: block bootstraps, White's Reality Check, Hansen's SPA, Romano-Wolf stepdown
-p-values, slice diagnostics for walk-forward results, and Monte Carlo paths.
+p-values, slice diagnostics for walk-forward results, Monte Carlo paths and their calibration.
 
 Every function is seeded and draws from xoshiro128** (:mod:`nanuquant._rng`). Resample,
 permutation or path ``b`` gets its own stream, seeded with ``splitmix64(seed, b)``, so a seed
@@ -42,6 +42,7 @@ from nanuquant._rng import Xoshiro128Array, splitmix64
 from nanuquant.core.utils import to_float_series
 from nanuquant.core.validation import align_pair, validate_returns
 from nanuquant.exceptions import InsufficientDataError
+from nanuquant.institutional.oos import walk_forward_windows
 
 Method = Literal["stationary", "circular", "iid"]
 _METHODS = ("stationary", "circular", "iid")
@@ -1138,4 +1139,165 @@ def monte_carlo(
         bands=pl.DataFrame(bands),
         paths=paths if return_paths else None,
         block_length=block,
+    )
+
+
+class MonteCarloCalibration(NamedTuple):
+    """Result of :func:`monte_carlo_calibration`. One entry per walk-forward window.
+
+    Attributes
+    ----------
+    windows : list of tuple of int
+        ``(train_start, train_end, test_start, test_end)`` positions in the series with
+        missing values dropped, ends exclusive, as :func:`~nanuquant.walk_forward_windows`.
+    realized : pl.Series
+        Cumulative return of each test slice, ``prod(max(1 + r, 0)) - 1``.
+    simulated_median : pl.Series
+        Median simulated final return of each window.
+    pit : pl.Series
+        Probability integral transform: the mid-rank share of simulated finals below the
+        realised return, ``(#{final < realized} + #{final == realized} / 2) / n_sims``.
+    block_lengths : pl.Series
+        Block length :func:`monte_carlo` used in each window (1 for ``"iid"``).
+    coverage_50 : float
+        Share of windows whose realised return lies within the simulated p25 to p75.
+    coverage_90 : float
+        Share of windows whose realised return lies within the simulated p5 to p95.
+    mean_pit : float
+        Mean of ``pit``.
+    ks_statistic : float
+        Kolmogorov-Smirnov distance of the ``pit`` values from Uniform(0, 1).
+    """
+
+    windows: list[tuple[int, int, int, int]]
+    realized: pl.Series
+    simulated_median: pl.Series
+    pit: pl.Series
+    block_lengths: pl.Series
+    coverage_50: float
+    coverage_90: float
+    mean_pit: float
+    ks_statistic: float
+
+
+def monte_carlo_calibration(
+    returns: pl.Series,
+    *,
+    train: int,
+    test: int,
+    step: int | None = None,
+    embargo: int = 0,
+    mode: Literal["rolling", "expanding"] = "rolling",
+    n_sims: int = 2000,
+    method: Method = "stationary",
+    block_length: float | None = None,
+    seed: int = 42,
+) -> MonteCarloCalibration:
+    """Check whether :func:`monte_carlo` bands were honest about what followed.
+
+    For each walk-forward window, simulate :func:`monte_carlo` paths on the train slice with
+    a horizon of the test length, then place the realised test return among the simulated
+    final returns.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Per-period returns (decimals). Missing values are dropped; windows are positions in
+        what remains.
+    train, test, step, embargo, mode
+        As :func:`~nanuquant.walk_forward_windows`, whose errors pass through.
+    n_sims : int, default 2000
+        Paths simulated per window.
+    method : {"stationary", "circular", "iid"}, default "stationary"
+        Resampling scheme of :func:`monte_carlo`.
+    block_length : float, optional
+        As :func:`monte_carlo`; defaults to :func:`optimal_block_length` of each train slice,
+        which needs ``train >= 11``.
+    seed : int, default 42
+        An int, reduced modulo 2^64. Window ``w`` runs :func:`monte_carlo` with seed
+        ``splitmix64(seed, w)``, so windows draw independently.
+
+    Returns
+    -------
+    MonteCarloCalibration
+
+    Raises
+    ------
+    EmptySeriesError
+        If no returns remain after dropping missing values.
+    InsufficientDataError
+        If no walk-forward window fits, or a train slice is too short for an automatic
+        block length.
+    ValueError
+        For non-finite returns, or invalid window or :func:`monte_carlo` arguments.
+
+    Notes
+    -----
+    If the simulation is calibrated, the PIT values are roughly Uniform(0, 1): ``mean_pit``
+    near 0.5, ``coverage_50`` near 0.5, ``coverage_90`` near 0.9 and a small
+    ``ks_statistic``. A ``mean_pit`` well below 0.5 says the simulation was too optimistic
+    for what followed; coverage below nominal says the bands were too narrow (a regime
+    change, or a block length too short to carry volatility clustering). Quantiles are
+    linear (numpy's default) over the ``n_sims`` finals. No p-value is given: when ``step <
+    test`` the test slices overlap, so the PIT values are dependent.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> r = pl.Series([0.01, -0.02, 0.015, -0.005, 0.02] * 20)
+    >>> res = monte_carlo_calibration(r, train=50, test=10, n_sims=100, method="iid")
+    >>> len(res.windows)
+    5
+    """
+    x = _check_finite(
+        to_float_series(validate_returns(returns)).to_numpy(), "monte_carlo_calibration"
+    )
+    seed = _check_seed(seed)
+    windows = walk_forward_windows(
+        x.shape[0], train=train, test=test, step=step, embargo=embargo, mode=mode
+    )
+    if not windows:
+        raise InsufficientDataError(
+            required=train + embargo + test,
+            actual=x.shape[0],
+            metric="monte_carlo_calibration (no walk-forward window fits)",
+        )
+    m = len(windows)
+    realized, median, pit, blocks = np.empty(m), np.empty(m), np.empty(m), np.empty(m)
+    in50, in90 = np.empty(m, dtype=bool), np.empty(m, dtype=bool)
+    for w, (a, b, c, d) in enumerate(windows):
+        sim = monte_carlo(
+            pl.Series(x[a:b]),
+            n_sims=n_sims,
+            horizon=d - c,
+            method=method,
+            block_length=block_length,
+            seed=splitmix64(seed, w),
+            percentiles=(50,),
+        )
+        # A plain left-to-right product, so the TypeScript port gets the same double.
+        wealth = 1.0
+        for r in x[c:d].tolist():
+            wealth *= max(1.0 + r, 0.0)
+        realized[w] = actual = wealth - 1.0
+        finals = sim.final_returns.to_numpy()
+        below = np.count_nonzero(finals < actual)
+        pit[w] = (below + 0.5 * np.count_nonzero(finals == actual)) / finals.shape[0]
+        q5, q25, median[w], q75, q95 = np.quantile(finals, [0.05, 0.25, 0.5, 0.75, 0.95])
+        in50[w] = q25 <= actual <= q75
+        in90[w] = q5 <= actual <= q95
+        blocks[w] = sim.block_length
+    u = np.sort(pit)
+    i = np.arange(1, m + 1)
+    ks = float(max((i / m - u).max(), (u - (i - 1) / m).max()))
+    return MonteCarloCalibration(
+        windows=windows,
+        realized=pl.Series("realized", realized),
+        simulated_median=pl.Series("simulated_median", median),
+        pit=pl.Series("pit", pit),
+        block_lengths=pl.Series("block_lengths", blocks),
+        coverage_50=float(in50.mean()),
+        coverage_90=float(in90.mean()),
+        mean_pit=float(pit.mean()),
+        ks_statistic=ks,
     )

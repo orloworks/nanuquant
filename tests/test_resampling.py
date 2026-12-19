@@ -8,6 +8,7 @@ import time
 import numpy as np
 import polars as pl
 import pytest
+from scipy import stats
 
 import nanuquant as nq
 from nanuquant._rng import Xoshiro128, Xoshiro128Array, splitmix64
@@ -676,6 +677,90 @@ def test_monte_carlo_ruin_is_absorbing():
     np.testing.assert_array_equal(res.final_returns.to_numpy()[hit[:, -1]], -1.0)
 
 
+# --- Monte Carlo calibration ------------------------------------------------------------------
+
+
+def test_monte_carlo_calibration_matches_monte_carlo_per_window():
+    res = nq.monte_carlo_calibration(pl.Series(AR), train=60, test=20, step=10, n_sims=200)
+    assert res.windows == nq.walk_forward_windows(300, train=60, test=20, step=10)
+    in50, in90 = [], []
+    for w, (a, b, c, d) in enumerate(res.windows):
+        sim = nq.monte_carlo(pl.Series(AR[a:b]), n_sims=200, horizon=d - c, seed=splitmix64(42, w))
+        finals = sim.final_returns.to_numpy()
+        realized = math.prod(1 + AR[c:d]) - 1
+        assert res.realized[w] == pytest.approx(realized, rel=1e-12)
+        pit = (np.sum(finals < res.realized[w]) + 0.5 * np.sum(finals == res.realized[w])) / 200
+        assert res.pit[w] == pit
+        assert res.simulated_median[w] == sim.bands["p50"][-1]
+        assert res.block_lengths[w] == sim.block_length
+        q = np.quantile(finals, [0.05, 0.25, 0.75, 0.95])
+        in50.append(q[1] <= res.realized[w] <= q[2])
+        in90.append(q[0] <= res.realized[w] <= q[3])
+    assert res.coverage_50 == np.mean(in50)
+    assert res.coverage_90 == np.mean(in90)
+    assert res.mean_pit == pytest.approx(res.pit.mean(), rel=1e-12)
+    ks = stats.kstest(res.pit.to_numpy(), "uniform").statistic
+    assert res.ks_statistic == pytest.approx(ks, rel=1e-12)
+
+
+def test_monte_carlo_calibration_calibrated_and_miscalibrated():
+    rng = np.random.default_rng(11)
+    iid = pl.Series(rng.normal(0.0004, 0.01, 1000))
+    # A long train slice keeps the bands' missing estimation error small.
+    good = nq.monte_carlo_calibration(iid, train=250, test=10, n_sims=500, method="iid")
+    assert len(good.windows) == 75
+    assert 0.75 <= good.coverage_90 <= 1.0
+    assert 0.4 <= good.mean_pit <= 0.6
+    # Each 80-period block: 60 rising periods to train on, then 20 falling ones to test.
+    drift = np.tile(np.r_[np.full(60, 0.003), np.full(20, -0.003)], 10)
+    regimes = pl.Series(drift + rng.normal(0.0, 0.005, 800))
+    bad = nq.monte_carlo_calibration(regimes, train=60, test=20, step=80, n_sims=500)
+    assert len(bad.windows) == 10
+    assert bad.mean_pit < 0.2
+    assert bad.coverage_90 < 0.5
+
+
+def _plain(res):
+    return [v.to_list() if isinstance(v, pl.Series) else v for v in res]
+
+
+def test_monte_carlo_calibration_edges():
+    x = pl.Series(R)
+    # Ruin in a test slice: wealth floors at 0.
+    ruined = R.copy()
+    ruined[35] = -1.5
+    res = nq.monte_carlo_calibration(pl.Series(ruined), train=30, test=10, method="iid", n_sims=50)
+    assert res.realized[0] == -1.0
+    # A flat series: every simulated final ties the realised return, a mid-rank PIT of 0.5.
+    flat = nq.monte_carlo_calibration(pl.Series([0.01] * 60), train=20, test=10, n_sims=20)
+    assert flat.pit.to_list() == [0.5] * 4
+    assert flat.coverage_50 == flat.coverage_90 == 1.0
+    # Missing values are dropped; windows are positions in what remains.
+    gappy = pl.Series([NAN, *R[:70], None, *R[70:], NAN])
+    a = nq.monte_carlo_calibration(gappy, train=50, test=25, n_sims=50)
+    b = nq.monte_carlo_calibration(x, train=50, test=25, n_sims=50)
+    assert _plain(a) == _plain(b)
+    assert a.windows[-1] == (75, 125, 125, 150)
+    # Same seed, same result; another seed moves the PIT values.
+    seven = [nq.monte_carlo_calibration(x, train=50, test=25, n_sims=50, seed=7) for _ in "ab"]
+    assert _plain(seven[0]) == _plain(seven[1])
+    other = nq.monte_carlo_calibration(x, train=50, test=25, n_sims=50, seed=8)
+    assert other.pit.to_list() != b.pit.to_list()
+    # Expanding windows train from the start.
+    grow = nq.monte_carlo_calibration(x, train=50, test=25, mode="expanding", n_sims=50)
+    assert [w[0] for w in grow.windows] == [0, 0, 0, 0]
+    assert [w[1] for w in grow.windows] == [50, 75, 100, 125]
+    with pytest.raises(InsufficientDataError, match="no walk-forward window fits"):
+        nq.monte_carlo_calibration(x, train=100, test=40, embargo=20)
+    for bad in ({"train": 0}, {"step": 0}, {"mode": "anchored"}):
+        with pytest.raises(ValueError):
+            nq.monte_carlo_calibration(x, **{"train": 50, "test": 25, **bad})
+    with pytest.raises(InsufficientDataError):
+        nq.monte_carlo_calibration(x, train=10, test=5)  # automatic block needs 11
+    with pytest.raises(ValueError, match="must be finite"):
+        nq.monte_carlo_calibration(x.clone().scatter(3, math.inf), train=50, test=25)
+
+
 def test_chunking_does_not_change_results(monkeypatch):
     def run():
         x = pl.Series(R)
@@ -731,6 +816,9 @@ def test_seed_must_be_an_int_and_wraps_modulo_2_64():
         lambda seed: nq.spa_test(CANDIDATES, n_resamples=20, seed=seed),
         lambda seed: str(nq.romano_wolf(CANDIDATES, n_resamples=20, seed=seed)),
         lambda seed: nq.monte_carlo(x, n_sims=5, seed=seed).final_returns.to_list(),
+        lambda seed: nq.monte_carlo_calibration(
+            x, train=100, test=25, n_sims=5, seed=seed
+        ).pit.to_list(),
     ):
         for bad in (1.0, True, "3", None):
             with pytest.raises(TypeError, match="seed must be an int"):

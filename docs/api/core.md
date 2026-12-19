@@ -1219,12 +1219,13 @@ details = drawdown_details(returns, top_n=5)   # the 5 deepest
 
 **Returns:** DataFrame of drawdown episodes, deepest first (all of them, or the `top_n`
 deepest), with start, valley and end positions (or dates when `dates` is given), depth,
-length and recovery.
+length, time_to_valley and recovery.
 
 - **Start:** a drawdown that fell from the starting capital has a null `start`, the capital
   before the first period, and its `length` counts from there.
-- **Positions and counts:** positions refer to the input series, while `length` and
-  recovery count observed (non-missing) periods.
+- **Positions and counts:** positions refer to the input series, while `length`,
+  `time_to_valley` (periods from the peak to the valley) and recovery count observed
+  (non-missing) periods.
 - **Unrecovered episodes:** an episode still open at the end has a null `recovery`.
 
 ---
@@ -1251,6 +1252,58 @@ Keys: `max_dd`, `max_dd_days`, `longest_dd_days`, `avg_dd`, `avg_dd_days`, `curr
   `avg_underwater` the mean drawdown over all periods (0 at a peak); both 0.0 for an empty
   series. `time_underwater` is not the episode days over `n`, since episodes also count
   periods flat at the peak.
+
+---
+
+### drawdown_distribution
+
+Distributions of the drawdown episodes' depths and durations.
+
+```python
+nq.drawdown_distribution(
+    returns: pl.Series,
+    *,
+    min_depth: float = 0.0,
+    bins: int | None = None
+) -> dict
+```
+
+**Returns:** `episodes`, `unrecovered` (0 or 1) and four `summary_stats` dicts: `depth`,
+`time_to_valley`, `recovery_time` and `duration`.
+
+- Episodes are those of `drawdown_details`: from the first period below the peak (the
+  starting capital counts as a peak) to the first period back at or above it. Ruin
+  (wealth at or below zero) never recovers.
+- Durations count observed periods. With the peak at `p` (-1 for the starting capital),
+  the first deepest point at `v` and the recovery at `e`: time to valley `v - p`,
+  recovery time `e - v`, duration `e - p`.
+- `depth` and `time_to_valley` cover every kept episode, the open one included;
+  `recovery_time` and `duration` the recovered ones only.
+- `min_depth` keeps episodes with `depth <= -min_depth` (0 keeps all; must be in
+  [0, 1]). `bins` is passed to every `summary_stats` call.
+- With no episodes, `episodes` and `unrecovered` are 0 and the four dicts are the empty
+  summary.
+
+---
+
+### summary_stats
+
+Summary of a sample of numbers.
+
+```python
+nq.summary_stats(values: pl.Series | list[float], *, bins: int | None = None) -> dict
+```
+
+Keys: `mean`, `std`, `min`, `max`, `count`, `median`, `p5`, `p95`, `pct_positive`, `skew`,
+`kurtosis`, and `histogram` when `bins` is given.
+
+- Missing values (None, NaN) are dropped first.
+- `std` uses ddof=1 (0.0 below 2 values); quantiles use linear interpolation (numpy's
+  default); `pct_positive` is the share strictly above 0.
+- `skew` and `kurtosis` are `nq.skewness` and `nq.kurtosis`: 0.0 below 3 and 4 values and
+  when all values are equal.
+- With no values, `count` is 0, every other number 0.0, and `histogram` is empty.
+- `distribution` computes each period's fields with this function.
 
 ---
 

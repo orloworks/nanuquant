@@ -91,10 +91,12 @@ from nanuquant.core.rolling import (
 from nanuquant.core.timeseries import (
     cumulative_returns,
     drawdown_details,
+    drawdown_distribution,
     drawdown_stats,
     equity_curve,
     histogram,
     quarterly_returns,
+    summary_stats,
     weekly_returns,
     yearly_returns,
 )
@@ -201,8 +203,10 @@ __all__ = [
     "quarterly_returns",
     "weekly_returns",
     "drawdown_details",
+    "drawdown_distribution",
     "drawdown_stats",
     "histogram",
+    "summary_stats",
     "cumulative_returns",
     "equity_curve",
     # Utils

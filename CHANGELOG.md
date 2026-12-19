@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-18
+
+### Added
+
+- **`summary_stats(values, bins=None)`**: `mean`, `std` (ddof=1, 0 below 2 values), `min`, `max`, `count`, `median`, `p5`, `p95` (linear interpolation), `pct_positive` (share strictly above 0), `skew` and `kurtosis` (the library's `skewness` and `kurtosis`; 0 below 3 / 4 values and when all values are equal) of a Series or list, missing values dropped. With `bins`, also `histogram(values, bins=bins)`. No values: count 0 and every other number 0.0. `distribution` now computes each period's stats with it; its output is unchanged, but its `bins` must now be a positive integer (`True` or a float raises `ValueError`).
+- **`drawdown_distribution(returns, min_depth=0.0, bins=None)`**: `episodes`, `unrecovered`, and `summary_stats` of the drawdown episodes' `depth`, `time_to_valley` (peak to deepest point; every episode), `recovery_time` (deepest point to recovery) and `duration` (peak to recovery; both recovered episodes only). Episodes are those of `drawdown_details`, durations count observed periods, and `min_depth` keeps episodes with `depth <= -min_depth` (1e-12 slack for float rounding).
+- **`drawdown_details`** has a **`time_to_valley`** column (Int64, after `length`): observed periods from the peak to the valley. The other columns are unchanged.
+
 ## [0.13.0] - 2026-12-18
 
 ### Added

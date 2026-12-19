@@ -18,16 +18,22 @@ from nanuquant.institutional.portfolio import (
     LedoitWolfResult,
     MCRResult,
     correlation_from_covariance,
+    effective_holdings,
+    hhi,
     holdings_returns,
     ledoit_wolf_covariance,
     marginal_contribution_to_risk,
     portfolio_volatility,
+    turnover,
 )
 from nanuquant.institutional.robustness import (
+    NeweyWestResult,
     PSRResult,
+    benjamini_hochberg,
     deflated_sharpe_ratio,
     expected_max_sharpe,
     minimum_track_record_length,
+    newey_west_t_test,
     probabilistic_sharpe_ratio,
 )
 from nanuquant.institutional.systemic import (
@@ -58,6 +64,9 @@ __all__ = [
     "probabilistic_sharpe_ratio",
     "minimum_track_record_length",
     "newey_west_se",
+    "newey_west_t_test",
+    "benjamini_hochberg",
+    "NeweyWestResult",
     "PSRResult",
     # Volatility metrics
     "arch_effect_test",
@@ -82,6 +91,9 @@ __all__ = [
     "ledoit_wolf_covariance",
     "portfolio_volatility",
     "correlation_from_covariance",
+    "hhi",
+    "effective_holdings",
+    "turnover",
     "MCRResult",
     "LedoitWolfResult",
     # Execution metrics

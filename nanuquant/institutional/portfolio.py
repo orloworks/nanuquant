@@ -16,6 +16,7 @@ import math
 from typing import NamedTuple
 
 import numpy as np
+import numpy.typing as npt
 import polars as pl
 
 from nanuquant.institutional._helpers import complete_cases
@@ -442,3 +443,97 @@ def portfolio_volatility(
         vol *= math.sqrt(periods_per_year)
 
     return float(vol)
+
+
+# ===== CONCENTRATION AND TURNOVER =====
+
+
+def _weight_vector(weights: npt.ArrayLike | pl.Series) -> npt.NDArray[np.float64]:
+    """A 1-D float array; missing values become NaN so they propagate."""
+    if isinstance(weights, pl.Series):
+        weights = weights.cast(pl.Float64).fill_null(float("nan")).to_numpy()
+    w = np.asarray(weights, dtype=np.float64)
+    if w.ndim != 1:
+        raise ValueError(f"weights must be one-dimensional, got shape {w.shape}")
+    return w
+
+
+def hhi(weights: npt.ArrayLike | pl.Series) -> float:
+    """Herfindahl-Hirschman index of portfolio weights: ``sum(w_i^2)``.
+
+    Parameters
+    ----------
+    weights : array-like or pl.Series
+        Portfolio weights as fractions. Used as given: not normalised to sum to 1,
+        so a half-invested book scores lower than the same book fully invested.
+
+    Returns
+    -------
+    float
+        ``1/n`` for ``n`` equal weights, 1.0 for a single fully-weighted holding.
+        0.0 for no weights; NaN if any weight is missing.
+
+    Examples
+    --------
+    >>> hhi([0.5, 0.25, 0.25])
+    0.375
+    """
+    w = _weight_vector(weights)
+    return float(w @ w)
+
+
+def effective_holdings(weights: npt.ArrayLike | pl.Series) -> float:
+    """Effective number of holdings: ``1 / sum(w_i^2)``, the inverse of :func:`hhi`.
+
+    Parameters
+    ----------
+    weights : array-like or pl.Series
+        Portfolio weights as fractions, used as given (not normalised).
+
+    Returns
+    -------
+    float
+        ``n`` for ``n`` equal weights summing to 1. NaN when every weight is zero, there
+        are no weights, or a weight is missing.
+
+    Examples
+    --------
+    >>> effective_holdings([0.25, 0.25, 0.25, 0.25])
+    4.0
+    """
+    s2 = hhi(weights)
+    return 1.0 / s2 if s2 > 0 else float("nan")
+
+
+def turnover(
+    new_weights: npt.ArrayLike | pl.Series, old_weights: npt.ArrayLike | pl.Series
+) -> float:
+    """One-way turnover between two weight vectors: ``0.5 * sum(|new_i - old_i|)``.
+
+    Parameters
+    ----------
+    new_weights, old_weights : array-like or pl.Series
+        Weights over the same assets in the same order, as fractions. An asset
+        entering or leaving the book is a 0 on the side where it is absent.
+
+    Returns
+    -------
+    float
+        Fraction of the book traded one way: moving fully from one asset to another is
+        1.0 (two-way turnover would be 2.0). NaN if any weight is missing.
+
+    Raises
+    ------
+    ValueError
+        If the vectors differ in length.
+
+    Examples
+    --------
+    >>> turnover([0.6, 0.4, 0.0], [0.5, 0.3, 0.2])
+    0.2
+    """
+    new = _weight_vector(new_weights)
+    old = _weight_vector(old_weights)
+    if new.shape != old.shape:
+        raise ValueError(f"weight vectors differ in length: {new.shape[0]} vs {old.shape[0]}")
+    return float(0.5 * np.abs(new - old).sum())

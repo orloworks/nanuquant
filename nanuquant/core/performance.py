@@ -6,6 +6,7 @@ This module provides risk-adjusted performance metrics that match QuantStats out
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import polars as pl
 
@@ -88,6 +89,7 @@ def sortino(
     *,
     risk_free_rate: RiskFree | None = None,
     periods_per_year: int | None = None,
+    ddof: int = 0,
 ) -> float:
     """Calculate the Sortino ratio.
 
@@ -102,6 +104,10 @@ def sortino(
         ``returns`` (see :func:`excess_returns`). If None, uses config default.
     periods_per_year : int, optional
         Periods per year for annualization.
+    ddof : int, default 0
+        Delta degrees of freedom of the downside deviation: its divisor is
+        ``n - ddof``. 0 is QuantStats; 1 is the sample form. Returns 0.0 when
+        ``n <= ddof``.
 
     Returns
     -------
@@ -111,7 +117,7 @@ def sortino(
     Notes
     -----
     Formula from Red Rock Capital paper:
-    - downside = sqrt(sum(returns[returns < 0]^2) / n)
+    - downside = sqrt(sum(returns[returns < 0]^2) / (n - ddof))
     - sortino = (mean(returns) - rf_per_period) / downside * sqrt(periods)
 
     Examples
@@ -131,12 +137,12 @@ def sortino(
     adjusted_returns = validate_returns(
         excess_returns(returns, rf, periods_per_year=periods_per_year)
     )
-    if adjusted_returns.is_empty():
+    n = len(adjusted_returns)
+    if n <= ddof:
         return 0.0
 
     # Calculate downside deviation (non-annualized)
-    # Formula: sqrt(sum(negative_returns^2) / n)
-    n = len(adjusted_returns)
+    # Formula: sqrt(sum(negative_returns^2) / (n - ddof))
     negative_returns = adjusted_returns.filter(adjusted_returns < 0)
 
     if negative_returns.is_empty():
@@ -147,7 +153,7 @@ def sortino(
     if squared_sum is None:
         return 0.0
 
-    downside = math.sqrt(squared_sum / n)
+    downside = math.sqrt(squared_sum / (n - ddof))
 
     if downside == 0:
         mean_ret = adjusted_returns.mean()
@@ -590,6 +596,7 @@ def greeks(
     benchmark: pl.Series,
     *,
     periods_per_year: int | None = None,
+    alpha_method: Literal["mean", "cagr"] = "mean",
 ) -> tuple[float, float]:
     """Calculate alpha and beta relative to a benchmark.
 
@@ -603,6 +610,9 @@ def greeks(
         Benchmark period returns (same frequency).
     periods_per_year : int, optional
         Periods per year for annualization.
+    alpha_method : {"mean", "cagr"}, default "mean"
+        ``"mean"`` (QuantStats): ``(mean(r) - beta * mean(b)) * periods_per_year``.
+        ``"cagr"``: ``cagr(r) - beta * cagr(b)``, on the paired rows.
 
     Returns
     -------
@@ -626,6 +636,8 @@ def greeks(
     >>> benchmark = pl.Series([0.01, -0.02, 0.02, 0.01, -0.01])
     >>> alpha, beta = greeks(returns, benchmark)
     """
+    if alpha_method not in ("mean", "cagr"):
+        raise ValueError(f"alpha_method must be 'mean' or 'cagr', got {alpha_method!r}")
     returns, benchmark = align_pair(returns, benchmark)
 
     if returns.is_empty() or len(returns) < 2:
@@ -656,6 +668,11 @@ def greeks(
     else:
         beta = float(cov / var_bench)
 
+    if alpha_method == "cagr":
+        growth_r = cagr(returns, periods_per_year=periods_per_year)
+        growth_b = cagr(benchmark, periods_per_year=periods_per_year)
+        return (growth_r - beta * growth_b, beta)
+
     # Alpha (annualized): alpha_period = mean_ret - beta * mean_bench
     alpha_period = mean_ret - beta * mean_bench
     alpha = alpha_period * ann_factor
@@ -666,6 +683,9 @@ def greeks(
 def information_ratio(
     returns: pl.Series,
     benchmark: pl.Series,
+    *,
+    annualize: bool = False,
+    periods_per_year: int | None = None,
 ) -> float:
     """Calculate information ratio.
 
@@ -677,13 +697,16 @@ def information_ratio(
         Strategy period returns.
     benchmark : pl.Series
         Benchmark period returns.
+    annualize : bool, default False
+        If True, multiply by ``sqrt(periods_per_year)``.
+    periods_per_year : int, optional
+        Used only when ``annualize`` is True. Defaults to the global config (252).
 
     Returns
     -------
     float
-        Per-period information ratio: mean active return over the standard
-        deviation of active returns. Not annualized; multiply by
-        ``sqrt(periods_per_year)`` for the annual figure.
+        Information ratio: mean active return over the standard deviation of
+        active returns. Per period unless ``annualize`` is True.
 
     Notes
     -----
@@ -715,7 +738,11 @@ def information_ratio(
     if mean_active is None or std_active is None or std_active == 0:
         return 0.0
 
-    return float(mean_active / std_active)
+    ratio = float(mean_active / std_active)
+    if annualize:
+        ppy = periods_per_year or get_config().periods_per_year
+        ratio *= math.sqrt(get_annualization_factor(periods_per_year=ppy))
+    return ratio
 
 
 def r_squared(

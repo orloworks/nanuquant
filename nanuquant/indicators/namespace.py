@@ -76,3 +76,7 @@ class IndicatorsNamespace:
     def moving_average_return(self, period: int, *, percent: bool = False) -> pl.Expr:
         """See :func:`nanuquant.indicators.moving_average_return`."""
         return core.moving_average_return(self._expr, period, percent=percent)
+
+    def trend_clarity(self, period: int) -> pl.Expr:
+        """See :func:`nanuquant.indicators.trend_clarity`."""
+        return core.trend_clarity(self._expr, period)

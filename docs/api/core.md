@@ -223,8 +223,11 @@ nq.profit_factor(returns: pl.Series) -> float
 Maximum consecutive positive return periods.
 
 ```python
-nq.consecutive_wins(returns: pl.Series) -> int
+nq.consecutive_wins(returns: pl.Series, *, zeros: Literal["break", "skip"] = "break") -> int
 ```
+
+**Parameters:**
+- `zeros`: `"break"` (default) ends a streak on a zero return. `"skip"` treats a zero as neutral: it neither extends nor ends a streak (the zeros are removed before counting).
 
 ---
 
@@ -233,8 +236,11 @@ nq.consecutive_wins(returns: pl.Series) -> int
 Maximum consecutive negative return periods.
 
 ```python
-nq.consecutive_losses(returns: pl.Series) -> int
+nq.consecutive_losses(returns: pl.Series, *, zeros: Literal["break", "skip"] = "break") -> int
 ```
+
+**Parameters:**
+- `zeros`: as in [consecutive_wins](#consecutive_wins).
 
 ---
 
@@ -291,13 +297,16 @@ Conditional Value at Risk (Expected Shortfall).
 ```python
 nq.cvar(
     returns: pl.Series,
-    confidence: float = 0.95
+    confidence: float = 0.95,
+    *,
+    strict: bool = False
 ) -> float
 ```
 
 **Parameters:**
 - `returns`: Series of period returns
 - `confidence`: Confidence level
+- `strict`: If True, average the returns strictly below the parametric VaR and return the VaR itself when none is. The default averages returns at or below it and falls back to the worst return.
 
 **Returns:** Expected loss given that loss exceeds VaR
 
@@ -415,7 +424,8 @@ nq.sortino(
     returns: pl.Series,
     risk_free_rate: float | pl.Series = 0.0,
     mar: float = 0.0,
-    periods_per_year: int = 252
+    periods_per_year: int = 252,
+    ddof: int = 0
 ) -> float
 ```
 
@@ -424,6 +434,7 @@ nq.sortino(
 - `risk_free_rate`: Annualized risk-free rate, or a cash proxy's per-period returns (see [excess_returns](#excess_returns))
 - `mar`: Minimum Acceptable Return
 - `periods_per_year`: Annualization factor
+- `ddof`: The downside deviation is `sqrt(sum(min(x, 0)^2) / (n - ddof))`. 0 (default) divides by `n`; 1 divides by `n - 1`, which scales the ratio by `sqrt((n - 1) / n)`. Returns 0.0 when `n <= ddof`.
 
 **Returns:** Sortino ratio
 
@@ -574,7 +585,8 @@ Calculate Alpha and Beta relative to benchmark.
 nq.greeks(
     returns: pl.Series,
     benchmark: pl.Series,
-    periods_per_year: int = 252
+    periods_per_year: int = 252,
+    alpha_method: Literal["mean", "cagr"] = "mean"
 ) -> tuple[float, float]
 ```
 
@@ -582,6 +594,7 @@ nq.greeks(
 - `returns`: Strategy returns
 - `benchmark`: Benchmark returns
 - `periods_per_year`: Annualization factor
+- `alpha_method`: `"mean"` (default) is `(mean(r) - beta * mean(b)) * periods_per_year`. `"cagr"` is `cagr(r) - beta * cagr(b)`, each CAGR over the aligned rows.
 
 **Returns:** Tuple of (alpha, beta)
 
@@ -597,9 +610,13 @@ Excess return over benchmark divided by tracking error.
 nq.information_ratio(
     returns: pl.Series,
     benchmark: pl.Series,
-    periods_per_year: int = 252
+    *,
+    annualize: bool = False,
+    periods_per_year: int | None = None
 ) -> float
 ```
+
+**Returns:** `mean(r - b) / std(r - b)` per period; with `annualize=True`, multiplied by `sqrt(periods_per_year)`.
 
 ---
 
@@ -768,6 +785,23 @@ nq.remove_outliers(returns: pl.Series, multiplier: float = 1.5) -> pl.Series
 
 ---
 
+### linear_regression
+
+Least-squares line through the values against their position `0, 1, ..., n-1`.
+
+```python
+nq.linear_regression(values: pl.Series) -> LinearFit  # (slope, intercept, r_squared)
+```
+
+**Returns:** `LinearFit(slope, intercept, r_squared)`. Missing values are skipped and the others keep their original position. Fewer than two values give `(nan, nan, 0.0)`; a flat series gives slope 0 and `r_squared` 0.0.
+
+**Example:**
+```python
+nq.linear_regression(pl.Series([1.0, 3.0, 5.0]))  # LinearFit(slope=2.0, intercept=1.0, r_squared=1.0)
+```
+
+---
+
 ## Rolling Metrics
 
 Module: `nanuquant.core.rolling`
@@ -858,6 +892,52 @@ nq.rolling_greeks(
 ```
 
 **Returns:** DataFrame with `rolling_alpha` (annualized) and `rolling_beta` columns
+
+---
+
+### rolling_cagr
+
+Rolling compound annual growth rate.
+
+```python
+nq.rolling_cagr(
+    returns: pl.Series,
+    *,
+    rolling_period: int | None = None,
+    periods_per_year: int | None = None
+) -> pl.Series
+```
+
+**Returns:** `prod(1 + r)^(periods_per_year / W) - 1` over each trailing window of `W` returns; -1 for a window holding a return of -100% or worse. Null until the window is full and for any window with a missing value.
+
+---
+
+### rolling_win_rate
+
+Rolling share of positive returns.
+
+```python
+nq.rolling_win_rate(returns: pl.Series, *, rolling_period: int | None = None) -> pl.Series
+```
+
+**Returns:** `count(r > 0) / W` over each trailing window. A zero return counts in the denominator. Null until the window is full and for any window with a missing value.
+
+---
+
+### rolling_correlation
+
+Rolling Pearson correlation with a benchmark.
+
+```python
+nq.rolling_correlation(
+    returns: pl.Series,
+    benchmark: pl.Series,
+    *,
+    rolling_period: int | None = None
+) -> pl.Series
+```
+
+**Returns:** `cov(r, b) / sqrt(var(r) var(b))` per window. NaN when either series is flat in the window; null until the window is full and for any window where either value is missing.
 
 ---
 

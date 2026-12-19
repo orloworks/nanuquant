@@ -5,7 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.9.0] - 2026-12-18
+## [0.9.1] - 2026-12-18
+
+0.9.0 was tagged but its release build failed, so it was never published; 0.9.1 includes everything below.
+
+### Fixed
+
+- **`var` on a constant series returned NaN** wherever the standard deviation came out exactly 0 (any constant on Linux; some constants, such as 0.5, everywhere). It now returns the mean, the quantile of a zero-width normal. `cvar` inherited the NaN cutoff.
+
+## [0.9.0] - 2026-12-18 (not published)
 
 ### Added
 

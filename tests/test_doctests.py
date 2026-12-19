@@ -12,8 +12,8 @@ import importlib
 import pytest
 
 from nanuquant.advanced import resampling
-from nanuquant.core import performance, periods, risk, timeseries
-from nanuquant.institutional import oos, robustness
+from nanuquant.core import cashflow, performance, periods, risk, timeseries
+from nanuquant.institutional import allocation, oos, robustness
 
 # The package re-exports a ``distribution`` function, which shadows the module attribute.
 distribution = importlib.import_module("nanuquant.core.distribution")
@@ -23,7 +23,18 @@ FLAGS = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
 
 @pytest.mark.parametrize(
     "module",
-    [distribution, risk, performance, periods, timeseries, robustness, oos, resampling],
+    [
+        distribution,
+        risk,
+        performance,
+        periods,
+        timeseries,
+        cashflow,
+        robustness,
+        oos,
+        allocation,
+        resampling,
+    ],
     ids=lambda m: m.__name__,
 )
 def test_docstring_examples(module) -> None:

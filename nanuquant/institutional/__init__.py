@@ -6,6 +6,14 @@ volatility modeling, systemic risk measures, and execution quality metrics.
 """
 
 from nanuquant.institutional._helpers import newey_west_se
+from nanuquant.institutional.allocation import (
+    CovarianceResult,
+    equal_weight,
+    ewma_cov_matrix,
+    inverse_volatility,
+    sample_cov_matrix,
+    shrink_cov_matrix,
+)
 from nanuquant.institutional.execution import (
     ImplementationShortfallResult,
     execution_vwap,
@@ -27,6 +35,7 @@ from nanuquant.institutional.oos import (
 from nanuquant.institutional.portfolio import (
     LedoitWolfResult,
     MCRResult,
+    churn,
     correlation_from_covariance,
     effective_holdings,
     hhi,
@@ -53,6 +62,7 @@ from nanuquant.institutional.systemic import (
     AbsorptionRatioResult,
     absorption_ratio,
     downside_correlation,
+    drawdown_correlation,
     lower_tail_dependence,
     upside_correlation,
 )
@@ -103,6 +113,7 @@ __all__ = [
     "lower_tail_dependence",
     "downside_correlation",
     "upside_correlation",
+    "drawdown_correlation",
     "AbsorptionRatioResult",
     # VaR extensions
     "cornish_fisher_var",
@@ -119,8 +130,16 @@ __all__ = [
     "hhi",
     "effective_holdings",
     "turnover",
+    "churn",
     "MCRResult",
     "LedoitWolfResult",
+    # Covariance and allocation
+    "sample_cov_matrix",
+    "shrink_cov_matrix",
+    "ewma_cov_matrix",
+    "equal_weight",
+    "inverse_volatility",
+    "CovarianceResult",
     # Execution metrics
     "implementation_shortfall",
     "market_impact_estimate",

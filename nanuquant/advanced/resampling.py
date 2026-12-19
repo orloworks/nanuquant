@@ -50,8 +50,8 @@ _MIN_AUTO_BLOCK = 11
 # The SPA's consistent re-centring threshold uses log(log(n)), which is positive from n = 3.
 _MIN_MULTIPLE = 3
 _EPS = float(np.finfo(float).eps)
-# Permuted slice paths sum the same terms in another order, so equal drawdowns can differ in
-# the last bits; a reordering this close to the realised drawdown counts as a tie.
+# Statistics that are equal in exact arithmetic can differ in the last bits (terms summed in
+# another order, platform log1p); a resample this close to the threshold counts as a tie.
 _TIE_TOLERANCE = 1e-12
 # Streams are drawn and reduced this many index elements at a time (64 MB per int64 or float64
 # array), so memory stays flat in the number of resamples or paths.
@@ -358,7 +358,7 @@ def bootstrap_mean_difference(
     for first, idx in _index_chunks(n_resamples, n, n, method, block, seed):
         means[first : first + idx.shape[0]] = diff[idx].mean(axis=1)
     mean = float(diff.mean())
-    exceed = int(np.count_nonzero(means - mean >= mean))
+    exceed = int(np.count_nonzero(means - mean >= mean - _TIE_TOLERANCE))
     lower, upper = np.quantile(means, [(1 - confidence) / 2, (1 + confidence) / 2])
     return MeanDifferenceResult(
         p_value=float(_p_value(exceed, n_resamples)),
@@ -476,9 +476,13 @@ def slice_growth_bootstrap(
     ns = g.shape[0]
     logs = np.log1p(g)
     stat = float((logs * lens).sum() / lens.sum())
-    idx = _resample_indices(n_resamples, ns, ns, "iid", 1.0, seed)
-    stars = (logs[idx] * lens[idx]).sum(axis=1) / lens[idx].sum(axis=1)
-    exceed = int(np.count_nonzero(stars - stat >= stat))
+    stars = np.empty(n_resamples)
+    for first, idx in _index_chunks(n_resamples, ns, ns, "iid", 1.0, seed):
+        weights = lens[idx]
+        stars[first : first + idx.shape[0]] = (logs[idx] * weights).sum(axis=1) / weights.sum(
+            axis=1
+        )
+    exceed = int(np.count_nonzero(stars - stat >= stat - _TIE_TOLERANCE))
     lower, upper = np.expm1(np.quantile(stars, [(1 - confidence) / 2, (1 + confidence) / 2]))
     return SliceBootstrapResult(
         p_value=(1 + exceed) / (n_resamples + 1),
@@ -1096,6 +1100,9 @@ def monte_carlo(
         del idx
         if horizon > 1:
             vol = r.std(axis=1, ddof=1) * math.sqrt(periods_per_year)
+            # A flat path has no volatility; summation residue must not read as some.
+            flat = r.max(axis=1) - r.min(axis=1) <= 8 * _EPS * np.abs(r).max(axis=1)
+            vol[flat] = 0.0
         else:
             vol = np.zeros(r.shape[0])
         # Wealth multipliers are floored at 0: a loss beyond -100% is ruin, which stays ruin.

@@ -17,6 +17,7 @@ from typing import NamedTuple
 import numpy as np
 import polars as pl
 
+from nanuquant.core.risk import to_drawdown_series
 from nanuquant.core.utils import to_float_series
 from nanuquant.core.validation import align_pair
 from nanuquant.institutional._helpers import complete_cases
@@ -374,3 +375,54 @@ def upside_correlation(
         return float("nan")
 
     return float(correlation)
+
+
+def drawdown_correlation(returns_a: pl.Series, returns_b: pl.Series) -> float:
+    """Pearson correlation of two return series' drawdown series.
+
+    Correlation of ``to_drawdown_series(returns_a)`` with
+    ``to_drawdown_series(returns_b)``: whether the two are under water at the same
+    time and by proportionate amounts, which return correlation (day-to-day moves)
+    can miss.
+
+    Parameters
+    ----------
+    returns_a, returns_b : pl.Series
+        Period returns observed on the same periods, same length.
+
+    Returns
+    -------
+    float
+        Correlation in [-1, 1]. NaN when either series never draws down (its drawdown
+        series is all zero), its drawdown series is constant (e.g. ruined from the
+        first period), or fewer than two periods have both returns.
+
+    Raises
+    ------
+    BenchmarkMismatchError
+        If the series differ in length.
+    EmptySeriesError
+        If no period has both returns.
+
+    Notes
+    -----
+    Only periods where both returns are present are kept (``align_pair``), and the
+    drawdowns are computed on those periods, so both wealth paths skip the same days.
+    Drawdown series are persistent, so this correlation is noisier than its value
+    suggests; compare it with the return correlation rather than test it as if the
+    periods were independent.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> a = pl.Series([0.01, -0.03, -0.02, 0.04, 0.01, -0.01])
+    >>> b = pl.Series([0.02, -0.02, -0.03, 0.03, 0.02, -0.02])
+    >>> round(drawdown_correlation(a, b), 4)
+    0.9219
+    """
+    a, b = align_pair(returns_a, returns_b)
+    dd_a = to_drawdown_series(a).to_numpy()
+    dd_b = to_drawdown_series(b).to_numpy()
+    if len(dd_a) < 2 or np.ptp(dd_a) == 0 or np.ptp(dd_b) == 0:
+        return float("nan")
+    return float(np.corrcoef(dd_a, dd_b)[0, 1])

@@ -5,9 +5,11 @@ This module provides return-based metrics that match QuantStats output.
 
 from __future__ import annotations
 
+import math
 import numbers
 from typing import Literal
 
+import numpy as np
 import polars as pl
 
 from nanuquant.config import get_config
@@ -550,3 +552,85 @@ def consecutive_losses(returns: pl.Series, *, zeros: Literal["break", "skip"] = 
         return 0
 
     return int(loss_groups["len"].max())
+
+
+def levered_returns(
+    returns: pl.Series,
+    leverage: float | pl.Series,
+    financing_rate: RiskFree = 0.0,
+    *,
+    periods_per_year: int | None = None,
+) -> pl.Series:
+    """Returns of holding the strategy at ``leverage`` times, net of financing.
+
+    ``r_L = L * r - (L - 1) * f``, where ``f`` is the per-period financing rate. Above
+    1x the borrowed ``L - 1`` costs ``f``; below 1x the uninvested ``1 - L`` is cash
+    and earns ``f``. Rebalanced to ``L`` every period.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns of the unlevered strategy.
+    leverage : float or pl.Series
+        Exposure as a multiple of equity, ``>= 0``: a constant, or a series the same
+        length as ``returns`` for time-varying leverage (a missing value gives a
+        missing result).
+    financing_rate : float or pl.Series, default 0.0
+        An annual rate, de-annualised as ``financing_rate / periods_per_year``; or the
+        per-period returns of a cash proxy (e.g. BIL daily returns), position by
+        position, missing values forward-filled, as ``risk_free`` in
+        :func:`excess_returns`.
+    periods_per_year : int, optional
+        Periods per year for de-annualising a rate. If None, uses config default (252).
+
+    Returns
+    -------
+    pl.Series
+        Levered returns, same length as ``returns``; a missing return stays missing.
+        Ruin: the first period whose levered return is -100% or worse returns exactly
+        -1 and every later period returns 0, so wealth stays at 0 and the drawdown at
+        -1 (equity cannot go negative; the loss beyond it is the lender's).
+
+    Raises
+    ------
+    ValueError
+        If a leverage is negative or not finite.
+    MetricsError
+        If ``leverage`` or ``financing_rate`` is a series of a different length.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> r = levered_returns(pl.Series([0.01, -0.02]), 2.0, 0.0252, periods_per_year=252)
+    >>> r.round(10).to_list()
+    [0.0199, -0.0401]
+    >>> levered_returns(pl.Series([0.1, -0.6, 0.3]), 2.0).to_list()  # ruined in period 2
+    [0.2, -1.0, 0.0]
+    """
+    returns = to_float_series(validate_returns(returns, allow_empty=True, drop_nulls=False))
+    if isinstance(leverage, pl.Series):
+        if len(leverage) != len(returns):
+            raise MetricsError(
+                f"Leverage series length ({len(leverage)}) != returns length ({len(returns)})"
+            )
+        lev_series = to_float_series(validate_returns(leverage, allow_empty=True, drop_nulls=False))
+        bad = ((lev_series < 0) | lev_series.is_infinite()).any()
+        lev: pl.Series | float = lev_series
+    else:
+        lev = float(leverage)
+        bad = not (math.isfinite(lev) and lev >= 0)
+    if bad:
+        raise ValueError("leverage must be finite and >= 0")
+
+    # The per-period rate: 0 - f, negated, reuses excess_returns' rate handling exactly.
+    zeros = pl.zeros(len(returns), dtype=pl.Float64, eager=True)
+    rate = -excess_returns(zeros, financing_rate, periods_per_year=periods_per_year)
+    levered = (lev * returns - (lev - 1.0) * rate).to_numpy().copy()
+
+    ruined = np.flatnonzero(levered <= -1.0)
+    if ruined.size:
+        k = ruined[0]
+        levered[k] = -1.0
+        tail = levered[k + 1 :]
+        tail[~np.isnan(tail)] = 0.0
+    return pl.Series("levered_returns", levered).fill_nan(None)

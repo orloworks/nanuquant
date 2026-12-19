@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-18
+
+### Added
+
+- Returns of an account with deposits and withdrawals (`nanuquant.core.cashflow`, also at the top level):
+  - **`twr(values, transfers=None)`**: time-weighted return, `prod (V_t - F_t) / V_{t-1} - 1`. A missing value is linked across (last valid value to the next, with the missing days' flows counted in that period); a missing transfer is 0; NaN when a growth factor or a value is negative.
+  - **`mwr(amounts, dates)`**: money-weighted return, the annualised IRR on a 365.25-day year. Every root between -99.9999% and +1e8% is isolated (Descartes' rule for sums of exponentials, the extrema between roots located from the derivative's roots, so two close roots are not missed) and solved by safeguarded Newton-Raphson (bisection when Newton leaves the bracket); with several roots, the one nearest 10% is returned. With no sign change of the NPV, it falls back to the annualised Modified Dietz return of the flows.
+  - **`modified_dietz(start_value, end_value, flows, flow_days, period_days)`**: `(EMV - BMV - sum F) / (BMV + sum w_i F_i)`, with `w_i = (period_days - flow_days_i) / period_days`. **`simple_dietz`** puts every flow at mid-period. NaN when the average capital is not positive.
+  - **`annualize(total_return, days, days_per_year=365.25)`**: `expm1(log1p(R) * days_per_year / days)`; -1.0 for a total loss.
+- **`levered_returns(returns, leverage, financing_rate=0.0)`**: `L r - (L - 1) f`, with a constant or time-varying leverage, and the financing rate as an annual rate or a cash proxy's returns (as `risk_free`). A levered loss of -100% or worse is ruin: -1 in that period, 0 after.
+- **`churn(weights, asset_returns)`**: per-period one-way turnover against the weights drifted by the period's returns, cash leg included (`1 - sum(w)`, so going from 0% to 50% invested churns 0.5 and from 2x to 1x leverage 1.0), as a Series; the first period is 0.
+- **`drawdown_correlation(returns_a, returns_b)`**: the Pearson correlation of the two drawdown series; NaN when either has no drawdown.
+- Covariance and allocation (`nanuquant.institutional.allocation`):
+  - **`sample_cov_matrix`**, **`shrink_cov_matrix(target="diagonal" | "constant_correlation")`** (the Ledoit-Wolf shrinkage intensity with the paper's `1/T` moments, including the constant-correlation target's full `rho` term from Appendix B of Ledoit & Wolf 2004; the matrix is scaled by `T / (T - 1)` to keep the `ddof = 1` variances) and **`ewma_cov_matrix(half_life=63)`**, the last two returning a `CovarianceResult` (matrix, correlation matrix, annualised volatilities, shrinkage intensity).
+  - **`equal_weight(n)`** and **`inverse_volatility(vols)`**.
+
+### Fixed
+- `bootstrap_mean_difference` and `slice_growth_bootstrap` count a resample within 1e-12 of the p-value threshold as a tie, so a statistic that is 0 in exact arithmetic gives the same p-value whichever way it rounds.
+- `monte_carlo` gives a path of constant returns a `return_to_vol` of 0 instead of dividing by summation residue (numpy's std of 252 copies of 0.1 is 1.4e-17).
+- `slice_growth_bootstrap` draws its resamples in chunks, so memory no longer grows with `n_resamples * slices`.
+
 ## [0.11.0] - 2026-12-18
 
 ### Added

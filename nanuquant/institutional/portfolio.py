@@ -537,3 +537,93 @@ def turnover(
     if new.shape != old.shape:
         raise ValueError(f"weight vectors differ in length: {new.shape[0]} vs {old.shape[0]}")
     return float(0.5 * np.abs(new - old).sum())
+
+
+def _period_matrix(data: pl.DataFrame | npt.ArrayLike, name: str) -> npt.NDArray[np.float64]:
+    """A T x N float matrix; missing values become NaN."""
+    if isinstance(data, pl.DataFrame):
+        return data.select(pl.all().cast(pl.Float64)).to_numpy()
+    m = np.asarray(data, dtype=np.float64)
+    if m.ndim != 2:
+        raise ValueError(f"{name} must be two-dimensional (periods x assets), got shape {m.shape}")
+    return m
+
+
+def churn(
+    weights: pl.DataFrame | npt.ArrayLike,
+    asset_returns: pl.DataFrame | npt.ArrayLike,
+) -> pl.Series:
+    """Per-period one-way turnover of a rebalanced portfolio, after price drift.
+
+    Period ``t``'s churn is the one-way turnover between the target weights ``w_t`` and
+    the weights ``w_{t-1}`` have drifted to over period ``t``, cash included:
+    ``0.5 * (sum_i |w_t,i - d_t,i| + |c_t - c^d_t|)`` with
+    ``d_t = w_{t-1} (1 + r_t) / (1 + w_{t-1} . r_t)``, ``c_t = 1 - sum_i w_t,i`` and
+    ``c^d_t = 1 - sum_i d_t,i``. A rebalance is self-financed, so this is the larger of
+    the buys and the sells. A period that only lets the weights drift (``w_t = d_t``)
+    trades nothing.
+
+    Parameters
+    ----------
+    weights : pl.DataFrame or 2-D array
+        Target weights held at the end of each period (rows) for each asset (columns),
+        as fractions.
+    asset_returns : pl.DataFrame or 2-D array
+        Return of each asset over each period, same shape. Row ``t`` is the return
+        earned between the rebalances at ``t - 1`` and ``t``. When both inputs are
+        DataFrames, columns are matched by name; otherwise by position.
+
+    Returns
+    -------
+    pl.Series
+        Churn per period, as a fraction of the book traded one way. The first period is
+        0. A period is NaN when a weight (of it or the period before) or a return in it
+        is missing or not finite, or when the portfolio value ``1 + w_{t-1} . r_t`` is
+        not positive. Aggregate it as needed: the mean is average churn per period, the
+        median is robust to occasional full rebalances.
+
+    Raises
+    ------
+    ValueError
+        If the shapes differ, the DataFrames have different columns, or an input is not
+        two-dimensional.
+
+    Notes
+    -----
+    Weight not in an asset (``1 - sum(w)``, negative when levered) is cash at a zero
+    return, so the drift denominator ``1 + w . r`` is the portfolio's growth; for
+    weights summing to 1 it equals ``sum_i w_i (1 + r_i)`` and the cash term is 0.
+    Moving from 0% to 50% invested churns 0.5; from 2x to 1x leverage, 1.0. Turnover
+    from cash flows into or out of the account is not counted.
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> w = pl.DataFrame({"A": [0.5, 0.5], "B": [0.5, 0.5]})
+    >>> r = pl.DataFrame({"A": [0.0, 0.10], "B": [0.0, -0.10]})
+    >>> churn(w, r).round(10).to_list()  # drifted to 55/45, traded back to 50/50
+    [0.0, 0.05]
+    """
+    if isinstance(weights, pl.DataFrame) and isinstance(asset_returns, pl.DataFrame):
+        if set(weights.columns) != set(asset_returns.columns):
+            raise ValueError("weights and asset_returns must have the same columns")
+        asset_returns = asset_returns.select(weights.columns)
+    w = _period_matrix(weights, "weights")
+    r = _period_matrix(asset_returns, "asset_returns")
+    if w.shape != r.shape:
+        raise ValueError(f"weights shape {w.shape} differs from asset_returns shape {r.shape}")
+
+    out = np.full(w.shape[0], np.nan)
+    finite_w = np.all(np.isfinite(w), axis=1).tolist()
+    finite_r = np.all(np.isfinite(r), axis=1).tolist()
+    if out.size:
+        out[0] = 0.0 if finite_w[0] else np.nan
+    for t in range(1, w.shape[0]):
+        if not (finite_w[t] and finite_w[t - 1] and finite_r[t]):
+            continue
+        value = 1.0 + float(w[t - 1] @ r[t])
+        if value > 0:
+            drifted = w[t - 1] * (1.0 + r[t]) / value
+            cash_trade = (1.0 - w[t].sum()) - (1.0 - drifted.sum())
+            out[t] = 0.5 * (float(np.abs(w[t] - drifted).sum()) + abs(cash_trade))
+    return pl.Series("churn", out)

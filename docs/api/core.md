@@ -7,6 +7,7 @@ This document covers the core metrics modules in NanuQuant.
 ## Table of Contents
 
 - [Returns Metrics](#returns-metrics)
+- [Cash-Flow Returns](#cash-flow-returns)
 - [Risk Metrics](#risk-metrics)
 - [Performance Metrics](#performance-metrics)
 - [Distribution Metrics](#distribution-metrics)
@@ -241,6 +242,118 @@ nq.consecutive_losses(returns: pl.Series, *, zeros: Literal["break", "skip"] = "
 
 **Parameters:**
 - `zeros`: as in [consecutive_wins](#consecutive_wins).
+
+---
+
+### levered_returns
+
+Returns of holding the strategy at `L` times exposure, net of financing, rebalanced to `L` every period.
+
+```python
+nq.levered_returns(
+    returns: pl.Series,
+    leverage: float | pl.Series,
+    financing_rate: float | pl.Series = 0.0,  # nq.RiskFree
+    *,
+    periods_per_year: int | None = None
+) -> pl.Series
+```
+
+`r_L = L * r - (L - 1) * f`, where `f` is the per-period financing rate. Above 1x the borrowed `L - 1` costs `f`; below 1x the uninvested `1 - L` earns it.
+
+**Parameters:**
+- `leverage`: A constant `>= 0`, or a series the length of `returns` for time-varying leverage (a missing value gives a missing result)
+- `financing_rate`: An annual rate (de-annualised as `rate / periods_per_year`), or a cash proxy's per-period returns (BIL daily returns), gaps forward-filled, as in [excess_returns](#excess_returns)
+
+**Returns:** Series the length of `returns`. **Ruin:** the first period whose levered return is -100% or worse returns exactly -1, and every later period returns 0, so wealth stays at 0 and the drawdown at -1. Raises `ValueError` for a negative or non-finite leverage, `MetricsError` for a series of the wrong length.
+
+```python
+nq.levered_returns(spy, 2.0, bil)                     # 2x SPY financed at the T-bill rate
+nq.levered_returns(pl.Series([0.1, -0.6, 0.3]), 2.0)  # [0.2, -1.0, 0.0]: ruined in period 2
+```
+
+---
+
+## Cash-Flow Returns
+
+Module: `nanuquant.core.cashflow`
+
+Returns of an account with deposits and withdrawals. The **time-weighted** return (TWR) measures the investments and removes the effect of the timing of flows; the **money-weighted** return (MWR, the internal rate of return) measures the investor's experience, flows included. The Dietz methods approximate the money-weighted return for one period without solving for a root.
+
+### modified_dietz
+
+```python
+nq.modified_dietz(start_value, end_value, flows, flow_days, period_days) -> float
+```
+
+`(EMV - BMV - sum F_i) / (BMV + sum w_i F_i)`, with `w_i = (period_days - flow_days_i) / period_days`, the fraction of the period flow `i` was invested. Flows are into the account (deposits positive, withdrawals negative); `flow_days` counts days from the period start, in `[0, period_days]`.
+
+**Returns:** The period's return, not annualised. NaN when the average capital (the denominator) is zero, negative, or negligible next to the values involved: the return is undefined then, not huge. Raises `ValueError` on mismatched lengths, a `flow_days` outside the period, `period_days <= 0`, or a non-finite input.
+
+```python
+nq.modified_dietz(1000, 1200, [100], [15], 30)  # 100 / 1050 = 0.0952...
+```
+
+---
+
+### simple_dietz
+
+```python
+nq.simple_dietz(start_value, end_value, flows) -> float
+```
+
+Modified Dietz with every flow at mid-period (`w_i = 0.5`): `(EMV - BMV - sum F) / (BMV + 0.5 * sum F)`. NaN under the same conditions.
+
+---
+
+### annualize
+
+```python
+nq.annualize(total_return: float, days: float, days_per_year: float = 365.25) -> float
+```
+
+`(1 + R) ** (days_per_year / days) - 1`, computed as `expm1(log1p(R) * days_per_year / days)` so small returns keep their precision. A total return of -100% or worse gives -1.0; overflow gives `inf`. Raises `ValueError` if `days` or `days_per_year` is not positive.
+
+**GIPS note:** the GIPS standards do not allow annualising a return for a period of less than a year; this function does not enforce that.
+
+---
+
+### twr
+
+```python
+nq.twr(values, transfers=None) -> float
+```
+
+`prod_t (V_t - F_t) / V_{t-1} - 1`, where `F_t` is the net transfer into the account at the end of period `t` (already in `V_t`). Geometric linking of the sub-period returns between flows, so flows do not count as performance.
+
+**Returns:** The total (not annualised) return; pass it to `annualize` for a rate. 0.0 with fewer than two values or a first value that is not positive. A missing value (null, NaN, infinite) is linked across: the period runs from the last valid value to the next, and flows on the missing days count in it. A missing transfer (null or NaN) counts as 0; an infinite one raises `ValueError`. NaN when a growth factor `(V_t - F_t) / V_{t-1}` is negative or a value is negative (the flows do not fit the values). A value of 0 after a loss makes the result -1; periods starting from 0 have no capital and are skipped.
+
+```python
+nq.twr([100, 110, 115])                       # 0.15
+nq.twr([100, 110, 220, 230], [0, 0, 100, 0])  # 0.2545...: 1.1 * (120 / 110) * (230 / 220) - 1; the deposit is not a gain
+nq.twr([100, float("nan"), 110])            # 0.1: linked across the missing day
+```
+
+---
+
+### mwr
+
+```python
+nq.mwr(amounts, dates, *, max_iterations=100, tolerance=1e-10) -> float
+```
+
+The annualised internal rate of return: `r` such that `sum_k CF_k (1 + r) ** -t_k = 0`, with `t_k` in years of 365.25 days after the earliest flow. Amounts are from the investor's side: an investment is negative, money received (a withdrawal, and the final account value) is positive. Dates are `date` or `datetime`, in any order.
+
+**Method:** every IRR between -99.9999% and +1e8% a year is found and the one nearest 10% is returned (flows that change sign more than once can have several). In `u = log(1 + r)` the NPV is a sum of exponentials with at most as many roots as its flows have sign changes (Descartes' rule); when there are two or more, the extrema between roots are located first, from the roots of the derivative, so two roots in a narrow range are not missed. Each sign change is solved by Newton-Raphson with a bracketing safeguard (bisection when Newton leaves the bracket), so it always converges.
+
+**Fallback:** the result is the **Modified Dietz** return of the flows over their span, annualised (-1.0 for a total loss, NaN when the average invested capital is not positive), exactly when no sign change of the NPV is found: it has no root in that range (every flow the same sign, nothing ever received, or an IRR above +1e8%), it only touches zero at a double root without evaluating to exactly 0, or its roots lie where the NPV overflows (rates near -100% over a long span).
+
+**Returns:** 0.0 for fewer than two flows; when every flow is on one date, `received / invested - 1`; 0.0 when the flows cancel on every date (every rate is then an IRR). Raises `ValueError` on mismatched lengths or a non-finite amount.
+
+```python
+from datetime import date
+nq.mwr([-100.0, -50.0, 165.0], [date(2023, 1, 1), date(2023, 7, 1), date(2024, 1, 1)])  # 0.1206
+```
 
 ---
 

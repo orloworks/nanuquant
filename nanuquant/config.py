@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from nanuquant.types import FrequencyType
-
 
 @dataclass
 class MetricsConfig:
@@ -19,9 +17,6 @@ class MetricsConfig:
     periods_per_year : int
         Number of trading periods per year for annualization.
         Default is 252 (daily trading days).
-    frequency : FrequencyType
-        Expected frequency of return data.
-        Default is "D" (daily).
     var_confidence : float
         Confidence level for Value at Risk calculations.
         Default is 0.95 (95% confidence).
@@ -44,7 +39,6 @@ class MetricsConfig:
 
     risk_free_rate: float = 0.0
     periods_per_year: int = 252
-    frequency: FrequencyType = "D"
     var_confidence: float = 0.95
     rolling_window: int = 126
     mar: float = 0.0

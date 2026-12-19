@@ -190,22 +190,15 @@ excess = nq.excess_returns(returns, bil)  # what the metric subtracts
 
 ## Handling Different Frequencies
 
-NanuQuant supports various data frequencies:
+Annualization follows `periods_per_year`. Set it to match your data:
 
 ```python
 from nanuquant.config import MetricsConfig, set_config
 
-# For daily data (default)
-daily_config = MetricsConfig(periods_per_year=252, frequency="D")
-
-# For weekly data
-weekly_config = MetricsConfig(periods_per_year=52, frequency="W")
-
-# For monthly data
-monthly_config = MetricsConfig(periods_per_year=12, frequency="M")
-
-# For hourly data
-hourly_config = MetricsConfig(periods_per_year=252 * 6.5, frequency="H")  # 6.5 trading hours/day
+set_config(MetricsConfig(periods_per_year=252))        # daily (default)
+set_config(MetricsConfig(periods_per_year=52))         # weekly
+set_config(MetricsConfig(periods_per_year=12))         # monthly
+set_config(MetricsConfig(periods_per_year=1638))       # hourly: 252 days x 6.5 trading hours
 ```
 
 ## Generating Reports

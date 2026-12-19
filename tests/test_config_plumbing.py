@@ -89,3 +89,10 @@ def test_rolling_reads_config_window(returns: pl.Series) -> None:
         out = fn(returns)
         assert out[18] is None or math.isnan(out[18])
         assert not math.isnan(out[19])
+
+
+def test_config_has_no_frequency_field() -> None:
+    # removed in 0.16.0: nothing read it; annualization follows periods_per_year
+    with pytest.raises(TypeError):
+        MetricsConfig(frequency="W")  # type: ignore[call-arg]
+    assert not hasattr(MetricsConfig(), "frequency")

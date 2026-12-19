@@ -8,6 +8,7 @@ from nanuquant.core.distribution import (
     expected_return,
     geometric_mean,
     jarque_bera,
+    kde,
     kurtosis,
     linear_regression,
     outlier_loss_ratio,
@@ -157,6 +158,7 @@ __all__ = [
     "geometric_mean",
     "linear_regression",
     "LinearFit",
+    "kde",
     # Outlier detection
     "outliers",
     "remove_outliers",

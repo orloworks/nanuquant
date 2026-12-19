@@ -30,16 +30,18 @@ class IndicatorsNamespace:
         """See :func:`nanuquant.indicators.sma`."""
         return core.sma(self._expr, period)
 
-    def ema(self, period: int, *, adjust: bool = False) -> pl.Expr:
+    def ema(
+        self, period: int, *, adjust: bool = False, seed: Literal["first", "sma"] = "first"
+    ) -> pl.Expr:
         """See :func:`nanuquant.indicators.ema`."""
-        return core.ema(self._expr, period, adjust=adjust)
+        return core.ema(self._expr, period, adjust=adjust, seed=seed)
 
     def rsi(
         self,
         period: int,
         *,
         method: Literal["wilder"] = "wilder",
-        seed: Literal["zero", "first_change"] = "zero",
+        seed: Literal["zero", "first_change", "sma"] = "zero",
     ) -> pl.Expr:
         """See :func:`nanuquant.indicators.rsi`."""
         return core.rsi(self._expr, period, method=method, seed=seed)
@@ -80,3 +82,35 @@ class IndicatorsNamespace:
     def trend_clarity(self, period: int) -> pl.Expr:
         """See :func:`nanuquant.indicators.trend_clarity`."""
         return core.trend_clarity(self._expr, period)
+
+    def bollinger_bands(self, period: int = 20, k: float = 2.0) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
+        """See :func:`nanuquant.indicators.bollinger_bands`."""
+        return core.bollinger_bands(self._expr, period, k)
+
+    def macd(
+        self, fast: int = 12, slow: int = 26, signal: int = 9
+    ) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
+        """See :func:`nanuquant.indicators.macd`."""
+        return core.macd(self._expr, fast, slow, signal)
+
+    def ppo(
+        self, fast: int = 12, slow: int = 26, signal: int = 9
+    ) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
+        """See :func:`nanuquant.indicators.ppo`."""
+        return core.ppo(self._expr, fast, slow, signal)
+
+    def momentum_13612w(self, dates: pl.Expr) -> pl.Expr:
+        """See :func:`nanuquant.indicators.momentum_13612w`."""
+        return core.momentum_13612w(self._expr, dates)
+
+    def momentum_13612u(self, dates: pl.Expr) -> pl.Expr:
+        """See :func:`nanuquant.indicators.momentum_13612u`."""
+        return core.momentum_13612u(self._expr, dates)
+
+    def sma12_momentum(self, dates: pl.Expr) -> pl.Expr:
+        """See :func:`nanuquant.indicators.sma12_momentum`."""
+        return core.sma12_momentum(self._expr, dates)
+
+    def aroon(self, low: pl.Expr, period: int = 25) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
+        """See :func:`nanuquant.indicators.aroon`; this expression is the high."""
+        return core.aroon(self._expr, low, period)

@@ -264,7 +264,7 @@ if arch.has_arch_effects:
 - `cumulative_return`, `max_drawdown`, `current_drawdown`;
 - `std_dev_return`, `moving_average_return`.
 
-Platform conventions are explicit arguments (`percent=`, `annualize=`, `rsi(seed=)`), so a strategy engine can pin, for example, Composer's.
+Platform conventions are explicit arguments (`percent=`, `annualize=`, `rsi(seed=)`), so a strategy engine can pin a platform's.
 
 ---
 

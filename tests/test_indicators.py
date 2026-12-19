@@ -1,6 +1,6 @@
 """Tests for nanuquant.indicators.
 
-The differential tests pin every indicator to the TC engine's frozen pandas reference
+The differential tests pin every indicator to a strategy engine's frozen pandas reference
 (tests/indicator_reference.py) on real SPY/QQQ/BND history and on synthetic series with
 the edge cases strategy engines hit: a pre-inception gap and a flat run. Interior gaps are
 pinned separately: there nanuquant deliberately departs from the reference, which pads
@@ -299,7 +299,7 @@ def test_rsi_first_change_seed_skips_a_gap_like_the_zero_seed() -> None:
 
 def test_unknown_rsi_seed_raises() -> None:
     with pytest.raises(ValueError, match="seed"):
-        ind.rsi(pl.Series([1.0, 2.0]), 2, seed="sma")  # type: ignore[arg-type]
+        ind.rsi(pl.Series([1.0, 2.0]), 2, seed="wilder")  # type: ignore[arg-type]
 
 
 def test_non_numeric_prices_raise() -> None:

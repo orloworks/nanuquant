@@ -18,7 +18,12 @@ from scipy import stats as scipy_stats
 from nanuquant.config import get_config
 from nanuquant.core.distribution import kurtosis, skewness
 from nanuquant.core.utils import get_annualization_factor, to_float_series
-from nanuquant.core.validation import validate_min_length, validate_returns
+from nanuquant.core.validation import (
+    align_pair,
+    validate_min_length,
+    validate_probability,
+    validate_returns,
+)
 
 EULER_GAMMA = 0.5772156649015329
 
@@ -545,3 +550,157 @@ def benjamini_hochberg(p_values: npt.ArrayLike | pl.Series) -> pl.Series:
     out = p.copy()
     out[present] = adjusted
     return pl.Series("adjusted_p_value", out, dtype=pl.Float64)
+
+
+_TAIL_FIELDS = (
+    "tail_score",
+    "tail_concentration",
+    "excess_kurtosis",
+    "base_win_rate",
+    "stripped_win_rate",
+    "wr_delta",
+)
+
+
+def tail_profile(
+    returns: pl.Series, benchmark: pl.Series | None = None, *, quantile: float = 0.95
+) -> dict[str, float]:
+    """How much of a win rate and of the gains rests on a few extreme days.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns (for a signal, the returns on the days it fired).
+    benchmark : pl.Series, optional
+        Benchmark returns on the same periods. A period is a win when the return beats
+        the benchmark, or beats 0 without one. Rows where either is missing are dropped.
+    quantile : float, default 0.95
+        Cut point for the extreme days, as a fraction (linear interpolation).
+
+    Returns
+    -------
+    dict
+        - ``base_win_rate``: share of winning periods.
+        - ``stripped_win_rate``: the win rate over periods with ``|r|`` strictly below the
+          ``quantile`` of ``|r|``; the base rate when fewer than 5 such periods remain.
+        - ``wr_delta``: ``max(base - stripped, 0)``.
+        - ``tail_concentration``: share of total gains from gain days at or above the
+          ``quantile`` of the gains; 0 with fewer than two gain days.
+        - ``excess_kurtosis``: population ``mean(z^4) - 3``; 0 when there is no spread.
+        - ``tail_score``: ``min(0.5 * tail_concentration + 0.5 * min(wr_delta / 0.15, 1), 1)``,
+          banded like fragility by :func:`fragility_band`.
+
+        Every field is NaN with fewer than 5 periods.
+
+    Raises
+    ------
+    BenchmarkMismatchError
+        If ``benchmark`` differs in length from ``returns``.
+    ValueError
+        If ``quantile`` is outside [0, 1].
+
+    Examples
+    --------
+    >>> r = pl.Series([0.01, -0.02, 0.03, 0.01, -0.01, 0.2])
+    >>> tail_profile(r)["base_win_rate"]
+    0.6666666666666666
+    """
+    validate_probability(quantile, "quantile")
+    if benchmark is None:
+        r = to_float_series(validate_returns(returns)).to_numpy()
+        b = np.zeros_like(r)
+    else:
+        ra, ba = align_pair(returns, benchmark)
+        r, b = to_float_series(ra).to_numpy(), to_float_series(ba).to_numpy()
+    n = r.shape[0]
+    if n < 5:
+        return dict.fromkeys(_TAIL_FIELDS, float("nan"))
+    wins = r > b
+    base = float(np.count_nonzero(wins)) / n
+    keep = np.abs(r) < np.quantile(np.abs(r), quantile)
+    kept = int(np.count_nonzero(keep))
+    stripped = float(np.count_nonzero(wins & keep)) / kept if kept >= 5 else base
+    wr_delta = max(base - stripped, 0.0)
+    gains = r[r > 0]
+    total = float(gains.sum())
+    concentration = 0.0
+    if gains.shape[0] > 1 and total > 0:
+        # The gains at and above the ``quantile`` rank; by position, so ties don't all count.
+        top = np.sort(gains)[math.ceil(quantile * (gains.shape[0] - 1)) :]
+        concentration = float(top.sum()) / total
+    sigma = float(r.std())
+    kurt = float(np.mean(((r - r.mean()) / sigma) ** 4)) - 3.0 if sigma > 0 else 0.0
+    score = min(0.5 * concentration + 0.5 * min(wr_delta / 0.15, 1.0), 1.0)
+    return {
+        "tail_score": score,
+        "tail_concentration": concentration,
+        "excess_kurtosis": kurt,
+        "base_win_rate": base,
+        "stripped_win_rate": stripped,
+        "wr_delta": wr_delta,
+    }
+
+
+def fragility(win_rates: npt.ArrayLike | pl.Series, counts: npt.ArrayLike | pl.Series) -> float:
+    """Count-weighted coefficient of variation of win rates across a parameter grid.
+
+    Parameters
+    ----------
+    win_rates : array-like or pl.Series
+        Win rate of each grid cell.
+    counts : array-like or pl.Series
+        Observations behind each cell, the weights. Cells with a NaN win rate or a
+        count <= 0 are skipped.
+
+    Returns
+    -------
+    float
+        ``min(1, sqrt(var) / |mean|)`` with ``mean = Σ n·wr / Σ n`` and
+        ``var = Σ n·(wr - mean)² / Σ n``; NaN when the mean is 0 or no cell counts.
+        Read it with :func:`fragility_band`.
+
+    Raises
+    ------
+    ValueError
+        If the inputs differ in length.
+
+    Examples
+    --------
+    >>> round(fragility([0.5, 0.6, 0.4], [100, 100, 100]), 6)
+    0.163299
+    """
+    if isinstance(win_rates, pl.Series):
+        win_rates = win_rates.cast(pl.Float64).fill_null(float("nan")).to_numpy()
+    if isinstance(counts, pl.Series):
+        counts = counts.cast(pl.Float64).fill_null(0.0).to_numpy()
+    wr = np.asarray(win_rates, dtype=np.float64).ravel()
+    n = np.asarray(counts, dtype=np.float64).ravel()
+    if wr.shape[0] != n.shape[0]:
+        raise ValueError(f"win_rates and counts differ in length ({wr.shape[0]} vs {n.shape[0]})")
+    use = ~np.isnan(wr) & (n > 0)
+    wr, n = wr[use], n[use]
+    weight = float(n.sum())
+    if weight <= 0:
+        return float("nan")
+    mean = float(n @ wr) / weight
+    var = float(n @ (wr - mean) ** 2) / weight
+    return float("nan") if mean == 0 else min(1.0, math.sqrt(var) / abs(mean))
+
+
+def fragility_band(score: float) -> str | None:
+    """Band for a fragility or tail score: strict ``<`` at 0.15, 0.35, 0.55 and 0.75.
+
+    Returns ``"robust"``, ``"stable"``, ``"moderate"``, ``"fragile"`` or ``"very fragile"``,
+    and None for NaN.
+
+    Examples
+    --------
+    >>> fragility_band(0.15), fragility_band(0.9), fragility_band(float("nan"))
+    ('stable', 'very fragile', None)
+    """
+    if math.isnan(score):
+        return None
+    for cut, label in ((0.15, "robust"), (0.35, "stable"), (0.55, "moderate"), (0.75, "fragile")):
+        if score < cut:
+            return label
+    return "very fragile"

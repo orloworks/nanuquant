@@ -8,6 +8,9 @@ All implementations use native Polars operations for optimal performance.
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
 import polars as pl
 
 from nanuquant.core.risk import to_drawdown_series
@@ -446,6 +449,7 @@ def histogram(
     *,
     bins: int = 50,
     density: bool = False,
+    range: tuple[float, float] | None = None,
 ) -> pl.DataFrame:
     """Calculate histogram of returns for distribution visualization.
 
@@ -459,6 +463,12 @@ def histogram(
         Number of bins.
     density : bool, default False
         If True, normalize to density (area sums to 1).
+    range : tuple of float, optional
+        ``(lo, hi)`` edges to bin over instead of the data's own min and max, e.g. to
+        share bins across several series. Bin ``i`` spans ``lo + i*width`` to
+        ``lo + (i+1)*width`` with ``width = (hi - lo) / bins`` (1.0 when ``hi == lo``);
+        a value outside the range is counted in the nearest end bin,
+        ``clamp(floor((v - lo) / width), 0, bins - 1)``. Non-finite values are skipped.
 
     Returns
     -------
@@ -481,6 +491,30 @@ def histogram(
     ...
     """
     returns = validate_returns(returns, allow_empty=True)
+    if range is not None:
+        if bins < 1:
+            raise ValueError(f"bins must be >= 1, got {bins}")
+        lo, hi = float(range[0]), float(range[1])
+        if not (math.isfinite(lo) and math.isfinite(hi) and hi >= lo):
+            raise ValueError(f"range must be finite (lo, hi) with lo <= hi, got {range!r}")
+        values = returns.cast(pl.Float64).to_numpy()
+        values = values[np.isfinite(values)]
+        width = (hi - lo) / bins if hi > lo else 1.0
+        idx = np.clip(np.floor((values - lo) / width), 0, bins - 1).astype(np.int64)
+        counts = np.bincount(idx, minlength=bins)
+        start = lo + width * np.arange(bins)
+        in_range = pl.DataFrame(
+            {
+                "bin_start": start,
+                "bin_end": lo + width * np.arange(1, bins + 1),
+                "bin_center": start + width / 2,
+                "count": pl.Series(counts, dtype=pl.UInt32),
+                "frequency": counts / max(values.shape[0], 1),
+            }
+        )
+        if density:
+            in_range = in_range.with_columns((pl.col("frequency") / width).alias("density"))
+        return in_range
     if returns.is_empty():
         return pl.DataFrame(
             {

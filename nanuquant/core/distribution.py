@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import numpy as np
+import numpy.typing as npt
 import polars as pl
 from scipy import stats as scipy_stats
 
@@ -43,7 +44,7 @@ def skewness(returns: pl.Series) -> float:
     >>> import polars as pl
     >>> returns = pl.Series([0.01, -0.02, 0.03, -0.01, 0.05])
     >>> skewness(returns)
-    0.53...
+    0.306...
     """
     returns = validate_returns(returns)
     if returns.is_empty():
@@ -84,7 +85,7 @@ def kurtosis(returns: pl.Series) -> float:
     >>> import polars as pl
     >>> returns = pl.Series([0.01, -0.02, 0.03, -0.01, 0.05])
     >>> kurtosis(returns)
-    -1.38...
+    -1.543...
     """
     returns = validate_returns(returns)
     if returns.is_empty():
@@ -522,16 +523,106 @@ def linear_regression(values: pl.Series) -> LinearFit:
     LinearFit(slope=2.0, intercept=1.0, r_squared=1.0)
     """
     y = values.cast(pl.Float64).fill_null(float("nan")).to_numpy()
-    x = np.arange(y.shape[0], dtype=np.float64)
-    keep = np.isfinite(y)
+    return _ols(np.arange(y.shape[0], dtype=np.float64), y)
+
+
+def _ols(x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]) -> LinearFit:
+    """OLS of ``y`` on ``x`` over the pairs where both are finite; see :func:`linear_regression`.
+
+    No spread in ``x`` (``Sxx < 1e-12``) leaves the line undefined, like fewer than two pairs.
+    """
+    keep = np.isfinite(x) & np.isfinite(y)
     x, y = x[keep], y[keep]
     if x.shape[0] < 2:
         return LinearFit(float("nan"), float("nan"), 0.0)
     dx = x - x.mean()
     dy = y - y.mean()
-    slope = float(dx @ dy / (dx @ dx))
+    sxx = float(dx @ dx)
+    if sxx < 1e-12:
+        return LinearFit(float("nan"), float("nan"), 0.0)
+    slope = float(dx @ dy) / sxx
     intercept = float(y.mean() - slope * x.mean())
     resid = y - (intercept + slope * x)
     ss_tot = float(dy @ dy)
     r_squared = 1.0 - float(resid @ resid) / ss_tot if ss_tot > 0 else 0.0
     return LinearFit(slope, intercept, r_squared)
+
+
+def _silverman_bandwidth(values: npt.NDArray[np.float64]) -> float:
+    """``0.9 * min(sd, IQR / 1.34) * n^-0.2`` (Silverman 1986); NaN when it would not be positive.
+
+    sd is ddof=1 and the IQR uses linear percentiles. An IQR of 0 falls back to sd, so a
+    sample with most values tied still gets a bandwidth.
+    """
+    n = values.shape[0]
+    if n < 2:
+        return float("nan")
+    sd = float(values.std(ddof=1))
+    q25, q75 = np.percentile(values, [25.0, 75.0])
+    iqr = float(q75 - q25)
+    spread = min(sd, iqr / 1.34) if iqr > 0 else sd
+    return 0.9 * spread * n**-0.2 if spread > 0 else float("nan")
+
+
+def kde(
+    returns: pl.Series,
+    points: npt.ArrayLike | pl.Series | None = None,
+    bandwidth: Literal["silverman"] | float = "silverman",
+) -> tuple[pl.Series, pl.Series]:
+    """Gaussian kernel density estimate of the return distribution.
+
+    ``density(x) = sum(phi((x - r_i) / h)) / (n * h)``, with ``phi`` the standard normal
+    density.
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns. Missing and non-finite values are skipped.
+    points : array-like or pl.Series, optional
+        Where to evaluate the density. Default: 512 evenly spaced points from
+        ``min - 3h`` to ``max + 3h``, as R's ``density()``, so the tails reach near zero
+        (just ``min`` to ``max`` when ``h`` is undefined; all at 0 with no returns).
+    bandwidth : "silverman" or float, default "silverman"
+        ``"silverman"`` is ``h = 0.9 * min(sd, IQR / 1.34) * n^-0.2`` (Silverman 1986),
+        with sd at ddof=1, linear-percentile IQR, and sd alone when the IQR is 0. A
+        float is used as given and must be positive.
+
+    Returns
+    -------
+    tuple of pl.Series
+        ``(points, density)``. The density is NaN everywhere when the Silverman
+        bandwidth is undefined: fewer than two returns, or a flat series (h would be 0).
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> x, y = kde(pl.Series([-0.02, -0.01, 0.0, 0.01, 0.02]))
+    >>> len(x), len(y)
+    (512, 512)
+    """
+    r = to_float_series(validate_returns(returns, allow_empty=True)).to_numpy()
+    r = r[np.isfinite(r)]
+    if isinstance(bandwidth, str):
+        if bandwidth != "silverman":
+            raise ValueError(f"unsupported bandwidth {bandwidth!r}; use 'silverman' or a float")
+        h = _silverman_bandwidth(r)
+    else:
+        h = float(bandwidth)
+        if not (math.isfinite(h) and h > 0):
+            raise ValueError(f"bandwidth must be a positive number, got {bandwidth!r}")
+    if points is None:
+        lo, hi = (float(r.min()), float(r.max())) if r.shape[0] else (0.0, 0.0)
+        cut = 3 * h if math.isfinite(h) else 0.0
+        grid = np.linspace(lo - cut, hi + cut, 512)
+    else:
+        grid = np.asarray(points, dtype=np.float64)
+    density = np.full(grid.shape[0], np.nan)
+    if math.isfinite(h) and r.shape[0] > 0:
+        # Blocks of grid rows keep the temporaries near 2 MB, whatever the sample size.
+        rows = max(1, (1 << 18) // r.shape[0])
+        total = np.empty(grid.shape[0])
+        for i in range(0, grid.shape[0], rows):
+            z = (grid[i : i + rows, None] - r[None, :]) / h
+            total[i : i + rows] = np.exp(-0.5 * z * z).sum(axis=1)
+        density = total / (r.shape[0] * h * math.sqrt(2 * math.pi))
+    return pl.Series("points", grid, dtype=pl.Float64), pl.Series("density", density)

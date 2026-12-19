@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-18
+
+### Added
+
+- Indicators, as functions and on the `.ind` namespace. Multi-line indicators return a tuple of the input kind, named with a suffix (`close_upper`, ...):
+  - **`bollinger_bands(prices, period=20, k=2.0)`**: `(middle, upper, lower)`, the SMA plus and minus `k` population standard deviations, as Bollinger defines them.
+  - **`macd(prices, fast=12, slow=26, signal=9)`** and **`ppo(...)`**: `(line, signal, histogram)`. The EMAs are SMA-seeded; the PPO line is `(EMA_fast - EMA_slow) / EMA_slow * 100`; the signal is an SMA-seeded EMA of the line.
+  - **`momentum_13612w(prices, dates)`** (`12 r1 + 4 r3 + 2 r6 + r12`, Keller & Keuning 2014), **`momentum_13612u(prices, dates)`** (the mean of the four) and **`sma12_momentum(prices, dates)`** (`13 P_0 / sum_{m=0..12} P_m - 1`), as fractions, or in percent with `percent=True`. `P_m` is the close on the latest date on or before `m` calendar months back (Mar 31 minus one month is Feb 28/29); null while the history is too short.
+  - **`aroon(high, low, period=25)`**: `(up, down, oscillator)` over the last `period + 1` bars; on a tie the most recent bar wins.
+- **`kde(returns, points=None, bandwidth="silverman")`**: Gaussian kernel density, returning `(points, density)`. Silverman's bandwidth `0.9 min(sd, IQR / 1.34) n^-0.2` (Silverman 1986) falls back to sd when the IQR is 0; a flat series has no bandwidth and gives NaN density. The default grid is 512 points from `min - 3h` to `max + 3h`, as R's `density()`.
+- Out-of-sample evaluation, from `nanuquant.institutional` and the top level:
+  - **`iota(is_values, oos_value, n_oos, *, method="auto", lower_is_better=False)`**: how many in-sample spreads the OOS metric sits from the in-sample median, weighted by `min(1, sqrt(n_oos / 252))`. Methods `standard` (std), `robust` (IQR / 1.35), `percentile` (normal quantile of the percentile rank) and `auto`, which needs 10 values and picks robust for skewed or fat-tailed values.
+  - **`detect_distribution(values)`**, **`persistence_rating(iota)`** (`100 exp(iota / 2)` rounded half up, clamped to [1, 500]) and **`iota_confidence_interval(iota, n_oos, effective_n, z=1.96)`**.
+  - **`walk_forward_windows(n, *, train, test, step=None, embargo=0, mode="rolling")`**: rolling or expanding `(train_start, train_end, test_start, test_end)` windows, end-exclusive.
+  - **`purged_kfold(n, n_splits, *, embargo=0)`**: contiguous folds with `embargo` periods purged on both sides of each test block, a symmetric form of López de Prado's (2018) purge and embargo.
+  - **`oos_aggregate(window_sharpes, window_returns=None, window_max_dd=None)`**: Sharpe percentiles, IQR, the median without the best window, the share of positive windows, and return and drawdown percentiles.
+  - **`walk_forward_decay(train_metric, test_metric)`**: mean and median `test - train`, the share that decayed, and the slope and r² of test on train.
+- **`tail_profile(returns, benchmark=None, *, quantile=0.95)`**: how much of the win rate and of the gains comes from the most extreme days, with a combined `tail_score`.
+- **`fragility(win_rates, counts)`**: count-weighted coefficient of variation of win rates across a parameter grid, and **`fragility_band(score)`** to read it (and `tail_score`): robust, stable, moderate, fragile, very fragile.
+
+### Changed
+
+- `ema(seed="sma")` seeds the EMA with the mean of the first `period` prices instead of the first price.
+- `rsi(seed="sma")` seeds Wilder's averages with the plain mean of the first `period` changes; the first value is at price `period`, the seed itself (Wilder 1978, as TA-Lib), and a window with no losses reads 100.
+- The docstring examples for `skewness` and `kurtosis` now show the values the functions return.
+- `histogram(range=(lo, hi))` spans the bins over a fixed range; values outside fall into the end bins. The default is unchanged.
+
 ## [0.9.1] - 2026-12-18
 
 0.9.0 was tagged but its release build failed, so it was never published; 0.9.1 includes everything below.
@@ -157,10 +184,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`indicators.rsi(..., seed="first_change")`** seeds Wilder smoothing from the first real change, as pandas-ta (and the Composer parser built on it) does; RSI at the first price is null. The default, `seed="zero"`, is unchanged: it counts the first price's change as zero. The two converge as the seed decays but can differ by several RSI points for about `3 * period` observations, which is most of a two-year history at RSI-200.
+- **`indicators.rsi(..., seed="first_change")`** seeds Wilder smoothing from the first real change, as pandas-ta does; RSI at the first price is null. The default, `seed="zero"`, is unchanged: it counts the first price's change as zero. The two converge as the seed decays but can differ by several RSI points for about `3 * period` observations, which is most of a two-year history at RSI-200.
 - **Indicators subpackage** (`nanuquant.indicators`) — price indicators as Polars expressions: `current_price`, `sma`, `ema`, `rsi` (Wilder), `cumulative_return`, `max_drawdown` (worst-in-window), `current_drawdown` (all-time or rolling peak), `std_dev_return`, `moving_average_return`. Each accepts a `pl.Series` or `pl.Expr` and returns the same kind; platform conventions (`percent=`, `annualize=`, peak window) are explicit arguments
 - **`.ind` expression namespace** — `pl.col("SPY").ind.rsi(10)` alongside the existing `.metrics` namespace
-- **Indicators API docs** (`docs/api/indicators.md`), including the Composer-compatible settings
+- **Indicators API docs** (`docs/api/indicators.md`), including the platform-compatible settings
 - Differential tests pinning every indicator to a frozen reference implementation on SPY/QQQ/BND history and synthetic inception-gap and flat-window series
 - **Benchmark suite** (`benchmarks/run_benchmarks.py`) — automated performance and accuracy comparison against QuantStats
 - **Benchmark documentation** (`docs/benchmarks.md`) — full timing tables and calculation audit results across synthetic and real market data

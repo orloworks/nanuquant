@@ -29,7 +29,7 @@ df.select(pl.col("SPY").ind.max_drawdown(3))         # `.ind` expression namespa
 - Output keeps the input column's name.
 - Platform conventions are explicit keyword arguments, never silent defaults:
   `percent=` (x100 units), `annualize=` (volatility), `period=None` vs an integer
-  (all-time vs rolling peak). A strategy engine that must match a platform, e.g. Composer,
+  (all-time vs rolling peak). A strategy engine that must match a platform
   pins them per indicator.
 
 ---
@@ -40,7 +40,7 @@ df.select(pl.col("SPY").ind.max_drawdown(3))         # `.ind` expression namespa
 |---|---|---|
 | `current_price(p)` | `p_t` | NaN normalised to null |
 | `sma(p, period)` | mean of the last `period` prices | |
-| `ema(p, period, *, adjust=False)` | `y_t = (1-a) y_{t-1} + a p_t`, `a = 2/(period+1)`, seeded at the first price | Null until `period` prices seen. `adjust=False` is the full-history recursion (Composer convention) |
+| `ema(p, period, *, adjust=False)` | `y_t = (1-a) y_{t-1} + a p_t`, `a = 2/(period+1)`, seeded at the first price | Null until `period` prices seen. `adjust=False` is the full-history recursion (the usual platform convention) |
 | `rsi(p, period, *, method="wilder", seed="zero")` | `100 - 100/(1 + G/L)`; `G`, `L` Wilder-smoothed gains/losses, `a = 1/period` | `seed="zero"`: smoothing starts at the first price, whose change counts as zero. `seed="first_change"`: starts at the first real change, as pandas-ta does; null at the first price. The two differ for roughly `3 * period` observations. No warm-up cut. After a gap the change is from the last valid price and the missing row is skipped (same as removing it). 100 when `L = 0`; null when `G = L = 0` or the price is missing |
 | `cumulative_return(p, period, *, percent=False)` | `p_t / p_{t-period} - 1` | |
 | `max_drawdown(p, period, *, percent=False)` | `max_u (P_u - p_u) / P_u` over the window, `P_u` the running peak *within* the window | Positive magnitude. Counts a mid-window spike and drop even after recovery |
@@ -57,11 +57,11 @@ price, so a gap makes the surrounding returns missing rather than spanning it.
 
 ---
 
-## Composer-compatible settings
+## Platform-compatible settings
 
-The settings a strategy engine uses to reproduce Composer's indicator values:
+The settings that reproduce the common no-code strategy platforms' indicator values (daily units, percent, worst-in-window drawdown):
 
-| Composer indicator | Call |
+| Platform indicator | Call |
 |---|---|
 | Current price | `current_price(p)` |
 | Moving average of price | `sma(p, n)` |
@@ -72,10 +72,10 @@ The settings a strategy engine uses to reproduce Composer's indicator values:
 | Standard deviation of return | `std_dev_return(p, n, percent=True)` |
 | Moving average of return | `moving_average_return(p, n, percent=True)` |
 
-These are pinned by differential tests against a reference implementation that has been
-checked against Composer's own allocations (`tests/test_indicators.py`).
+These are pinned by differential tests against a frozen pandas reference implementation
+(`tests/test_indicators.py`).
 
-For RSI, `seed="first_change"` matches the Composer parser (pandas-ta). The seed only
+For RSI, `seed="first_change"` matches pandas-ta. The seed only
 matters while it hasn't decayed, roughly `3 * period` observations. On a short history and a
 long period (RSI-200 on two years of prices) that is most of the series, and the two seeds
 can pick different branches.

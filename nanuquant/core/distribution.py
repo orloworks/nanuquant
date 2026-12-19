@@ -44,7 +44,7 @@ def skewness(returns: pl.Series) -> float:
     >>> import polars as pl
     >>> returns = pl.Series([0.01, -0.02, 0.03, -0.01, 0.05])
     >>> skewness(returns)
-    0.53...
+    0.306...
     """
     returns = validate_returns(returns)
     if returns.is_empty():
@@ -85,7 +85,7 @@ def kurtosis(returns: pl.Series) -> float:
     >>> import polars as pl
     >>> returns = pl.Series([0.01, -0.02, 0.03, -0.01, 0.05])
     >>> kurtosis(returns)
-    -1.38...
+    -1.543...
     """
     returns = validate_returns(returns)
     if returns.is_empty():
@@ -618,6 +618,11 @@ def kde(
         grid = np.asarray(points, dtype=np.float64)
     density = np.full(grid.shape[0], np.nan)
     if math.isfinite(h) and r.shape[0] > 0:
-        z = (grid[:, None] - r[None, :]) / h
-        density = np.exp(-0.5 * z * z).sum(axis=1) / (r.shape[0] * h * math.sqrt(2 * math.pi))
+        # Blocks of grid rows keep the temporaries near 2 MB, whatever the sample size.
+        rows = max(1, (1 << 18) // r.shape[0])
+        total = np.empty(grid.shape[0])
+        for i in range(0, grid.shape[0], rows):
+            z = (grid[i : i + rows, None] - r[None, :]) / h
+            total[i : i + rows] = np.exp(-0.5 * z * z).sum(axis=1)
+        density = total / (r.shape[0] * h * math.sqrt(2 * math.pi))
     return pl.Series("points", grid, dtype=pl.Float64), pl.Series("density", density)

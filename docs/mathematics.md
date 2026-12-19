@@ -534,7 +534,7 @@ Most financial metrics assume one or more of:
 
 ## Technical Indicators
 
-Indicators operate on prices `p_t`. Formulas, conventions and the Composer-compatible
+Indicators operate on prices `p_t`. Formulas, conventions and the platform-compatible
 settings are documented in the [Indicators API Reference](api/indicators.md). The two
 drawdown indicators differ in what they measure:
 

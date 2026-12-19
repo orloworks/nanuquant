@@ -294,7 +294,10 @@ def purged_kfold(
 
     Fold ``f`` tests ``[floor(f*n/k), floor((f+1)*n/k))``, so the remainder spreads over the
     folds. Train is every other index except ``embargo`` periods just before and just after
-    the test block. A fold with an empty test or an empty train is skipped.
+    the test block. Lopez de Prado purges before the test block by label horizon and
+    embargoes after it; one symmetric gap covers both and is the more conservative choice.
+    A fold with an empty test or an empty train is skipped, so a large embargo on a
+    short series can return fewer than ``n_splits`` folds, or none.
 
     Parameters
     ----------

@@ -1,6 +1,6 @@
 """Tests for nanuquant.indicators.
 
-The differential tests pin every indicator to the TC engine's frozen pandas reference
+The differential tests pin every indicator to a strategy engine's frozen pandas reference
 (tests/indicator_reference.py) on real SPY/QQQ/BND history and on synthetic series with
 the edge cases strategy engines hit: a pre-inception gap and a flat run. Interior gaps are
 pinned separately: there nanuquant deliberately departs from the reference, which pads

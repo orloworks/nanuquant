@@ -200,7 +200,7 @@ def ema(
     adjust : bool, default False
         False is the recursive form seeded from the first price,
         ``y_t = (1 - alpha) * y_{t-1} + alpha * x_t``, over the full history (the
-        Composer convention). True uses the finite-history weighted form.
+        usual trading-platform convention). True uses the finite-history weighted form.
         It cannot be combined with ``seed="sma"``.
     seed : {"first", "sma"}, default "first"
         Where the recursion starts. ``"first"`` is the form above. ``"sma"`` starts at
@@ -251,7 +251,7 @@ def rsi(
         Where the smoothing starts. ``"zero"`` starts at the first price, counting
         its (undefined) change as zero. ``"first_change"`` starts at the second
         price, seeded with the first real change; RSI at the first price is null.
-        This is the pandas-ta and Composer-parser convention. The two converge as
+        This is the pandas-ta convention. The two converge as
         the seed decays, but differ for roughly ``3 * period`` observations, which
         can be most of a short history at long periods. ``"sma"`` seeds both
         averages with the simple mean of the first ``period`` changes, then smooths
@@ -309,7 +309,7 @@ def cumulative_return(prices: PriceInput, period: int, *, percent: bool = False)
     period : int
         Lookback in observations.
     percent : bool, default False
-        If True, express in percent (x100), the Composer unit.
+        If True, express in percent (x100).
 
     Returns
     -------
@@ -345,8 +345,8 @@ def max_drawdown(prices: PriceInput, period: int, *, percent: bool = False) -> P
     """Worst peak-to-trough decline anywhere inside the trailing ``period`` window.
 
     The peak is the running maximum *within the window*, so a spike and subsequent
-    drop mid-window counts even if the price has since recovered (the Composer
-    definition). For distance from the peak to *today*, use :func:`current_drawdown`.
+    drop mid-window counts even if the price has since recovered (the usual
+    platform definition). For distance from the peak to *today*, use :func:`current_drawdown`.
 
     Parameters
     ----------
@@ -355,7 +355,7 @@ def max_drawdown(prices: PriceInput, period: int, *, percent: bool = False) -> P
     period : int
         Window length. Any missing price in the window makes the result null.
     percent : bool, default False
-        If True, express in percent (x100), the Composer unit.
+        If True, express in percent (x100).
 
     Returns
     -------
@@ -476,8 +476,8 @@ def std_dev_return(
     percent : bool, default False
         If True, express in percent (x100).
     annualize : bool, default False
-        If True, multiply by ``sqrt(periods_per_year)``. Composer's unit is daily
-        (not annualized).
+        If True, multiply by ``sqrt(periods_per_year)``. Platforms usually quote it
+        daily (not annualized).
     periods_per_year : int, default 252
         Used only when ``annualize`` is True.
 
@@ -511,7 +511,7 @@ def moving_average_return(prices: PriceInput, period: int, *, percent: bool = Fa
     period : int
         Number of returns in the window (``period + 1`` prices).
     percent : bool, default False
-        If True, express in percent (x100), the Composer unit.
+        If True, express in percent (x100).
 
     Returns
     -------
@@ -529,17 +529,16 @@ def moving_average_return(prices: PriceInput, period: int, *, percent: bool = Fa
 def bollinger_bands(
     prices: PriceInput, period: int = 20, k: float = 2.0
 ) -> tuple[PriceInput, PriceInput, PriceInput]:
-    """Bollinger bands: the SMA and the SMA plus or minus ``k`` sample standard deviations.
+    """Bollinger bands: the SMA and the SMA plus or minus ``k`` population standard deviations.
 
     Parameters
     ----------
     prices : pl.Series or pl.Expr
         Price series.
     period : int, default 20
-        Window length. The first ``period - 1`` values are null, and the bands are null
-        for ``period=1`` (a one-price sample has no standard deviation).
+        Window length. The first ``period - 1`` values are null.
     k : float, default 2.0
-        Band width in standard deviations (ddof=1).
+        Band width in population standard deviations (ddof=0), as Bollinger defines it.
 
     Returns
     -------
@@ -551,7 +550,7 @@ def bollinger_bands(
 
     def band(sign: float) -> Callable[[pl.Expr], pl.Expr]:
         def build(x: pl.Expr) -> pl.Expr:
-            std = x.rolling_std(window_size=period, min_samples=period)
+            std = x.rolling_std(window_size=period, min_samples=period, ddof=0)
             # The streaming variance leaves residue on a flat window; its width is exactly 0.
             flat = x.rolling_min(window_size=period) == x.rolling_max(window_size=period)
             width = std * (~flat).cast(pl.Float64) * (sign * k)
@@ -651,6 +650,8 @@ def _date_expr(prices: PriceInput, dates: PriceInput) -> pl.Expr:
             raise ValueError(f"dates has {len(dates)} rows, prices has {len(prices)}")
         if not dates.dtype.is_temporal():
             raise TypeError(f"dates must be Date or Datetime, got {dates.dtype}")
+        if dates.null_count():
+            raise ValueError("dates must not contain nulls")
         if not dates.is_sorted():
             raise ValueError("dates must be sorted ascending")
         return pl.lit(dates)
@@ -672,15 +673,15 @@ def _months_ago(x: pl.Expr, dates: pl.Expr, months: int) -> pl.Expr:
 
 
 def _month_return(x: pl.Expr, dates: pl.Expr, months: int) -> pl.Expr:
-    return (x / _months_ago(x, dates, months) - 1.0) * 100.0
+    return x / _months_ago(x, dates, months) - 1.0
 
 
-def momentum_13612w(prices: PriceInput, dates: PriceInput) -> PriceInput:
-    """Weighted 13612 momentum, ``(12 r1 + 4 r3 + 2 r6 + r12) / 19``, in percent.
+def momentum_13612w(prices: PriceInput, dates: PriceInput, *, percent: bool = False) -> PriceInput:
+    """Weighted 13612 momentum (Keller & Keuning 2014): ``12 r1 + 4 r3 + 2 r6 + r12``.
 
-    ``r_m = (P_0 / P_m - 1) * 100``, where ``P_m`` is the price on the latest date on or
-    before ``m`` calendar months earlier (Keller & Keuning 2014). The weights annualize
-    each lookback.
+    ``r_m = P_0 / P_m - 1``, where ``P_m`` is the price on the latest date on or before
+    ``m`` calendar months earlier. The weights annualize each lookback, so the score is
+    the sum of four annualized returns, equal to ``12 P0/P1 + 4 P0/P3 + 2 P0/P6 + P0/P12 - 19``.
 
     Parameters
     ----------
@@ -689,6 +690,8 @@ def momentum_13612w(prices: PriceInput, dates: PriceInput) -> PriceInput:
     dates : pl.Series or pl.Expr
         Dates of the prices (Date or Datetime), sorted ascending; the same kind as
         ``prices`` and, for Series, the same length.
+    percent : bool, default False
+        If True, express in percent (x100).
 
     Returns
     -------
@@ -696,6 +699,7 @@ def momentum_13612w(prices: PriceInput, dates: PriceInput) -> PriceInput:
         Same kind as the input. Null until the history reaches back 12 months.
     """
     d = _date_expr(prices, dates)
+    scale = _scale(percent)
     return _apply(
         prices,
         lambda x: (
@@ -704,16 +708,17 @@ def momentum_13612w(prices: PriceInput, dates: PriceInput) -> PriceInput:
             + _month_return(x, d, 6) * 2.0
             + _month_return(x, d, 12)
         )
-        / 19.0,
+        * scale,
     )
 
 
-def momentum_13612u(prices: PriceInput, dates: PriceInput) -> PriceInput:
-    """Unweighted 13612 momentum, ``(r1 + r3 + r6 + r12) / 4``, in percent.
+def momentum_13612u(prices: PriceInput, dates: PriceInput, *, percent: bool = False) -> PriceInput:
+    """Unweighted 13612 momentum, the mean ``(r1 + r3 + r6 + r12) / 4``.
 
     See :func:`momentum_13612w` for ``r_m``, the parameters and the result.
     """
     d = _date_expr(prices, dates)
+    scale = _scale(percent)
     return _apply(
         prices,
         lambda x: (
@@ -722,12 +727,12 @@ def momentum_13612u(prices: PriceInput, dates: PriceInput) -> PriceInput:
             + _month_return(x, d, 6)
             + _month_return(x, d, 12)
         )
-        / 4.0,
+        * (scale / 4.0),
     )
 
 
-def sma12_momentum(prices: PriceInput, dates: PriceInput) -> PriceInput:
-    """Price against its 13 month-end average: ``(13 P_0 / sum(P_0..P_12) - 1) * 100``.
+def sma12_momentum(prices: PriceInput, dates: PriceInput, *, percent: bool = False) -> PriceInput:
+    """Price against its 13 month-end average: ``13 P_0 / sum(P_0..P_12) - 1``.
 
     ``P_m`` is the price on the latest date on or before ``m`` calendar months earlier,
     as in :func:`momentum_13612w`. 0 for a flat series.
@@ -738,19 +743,22 @@ def sma12_momentum(prices: PriceInput, dates: PriceInput) -> PriceInput:
         Price series.
     dates : pl.Series or pl.Expr
         Dates of the prices, as in :func:`momentum_13612w`.
+    percent : bool, default False
+        If True, express in percent (x100).
 
     Returns
     -------
     pl.Series or pl.Expr
-        Same kind as the input, in percent. Null until the history reaches back 12 months.
+        Same kind as the input. Null until the history reaches back 12 months.
     """
     d = _date_expr(prices, dates)
+    scale = _scale(percent)
 
     def build(x: pl.Expr) -> pl.Expr:
         total = x
         for m in range(1, 13):
             total = total + _months_ago(x, d, m)
-        return (x * 13.0 / total - 1.0) * 100.0
+        return (x * 13.0 / total - 1.0) * scale
 
     return _apply(prices, build)
 

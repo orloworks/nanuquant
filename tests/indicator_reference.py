@@ -1,11 +1,9 @@
-"""Frozen pandas reference for the TC engine's indicators (test-only).
+"""Frozen pandas reference for a strategy engine's indicators (test-only).
 
-Copied from orloworks/tc-trading-engine:
-- ``tc-spec/engine/spec_evaluator.py::compute_indicator`` on ``feat/phase-0-prereqs``
-  @ 74fb015 (2026-08-23): the Composer-converged semantics, e.g. ``std_dev_return``
-  in daily (not annualized) percent and ``max_drawdown`` as worst-in-window.
-- ``tc-spec/engine/indicators.py::_current_drawdown`` on ``main`` @ af1199e: the
-  rolling-window ``current_drawdown`` (absent from the phase-0 dispatcher).
+Copied from a strategy engine's indicator code (2026-08):
+- its indicator dispatcher: platform semantics, e.g. ``std_dev_return`` in daily
+  (not annualized) percent and ``max_drawdown`` as worst-in-window.
+- its rolling-window ``current_drawdown``.
 
 nanuquant.indicators must reproduce these values with the equivalent explicit
 arguments (``percent=True`` etc.). The computations are copied unchanged; only the
@@ -69,7 +67,7 @@ def compute_indicator(series: pd.Series, ref: str, params: dict) -> pd.Series:
 
 
 def current_drawdown_main(series: pd.Series, period: int) -> pd.Series:
-    """``indicators.py::_current_drawdown`` on engine main (rolling-window peak, percent)."""
+    """The engine's rolling-window ``current_drawdown`` (window peak, percent)."""
     rolling_max = series.rolling(window=period, min_periods=period).max()
     with np.errstate(divide="ignore", invalid="ignore"):
         result = (rolling_max - series) / rolling_max * 100.0
@@ -77,8 +75,8 @@ def current_drawdown_main(series: pd.Series, period: int) -> pd.Series:
 
 
 def rsi_first_change(series: pd.Series, period: int) -> pd.Series:
-    """``indicators.py::_rsi`` on engine main @ af1199e, which matches pandas-ta's
-    ``ta.rsi`` (the Composer parser's RSI): smoothing seeded from the first real change."""
+    """The engine's RSI, which matches pandas-ta's ``ta.rsi``: smoothing seeded from the
+    first real change."""
     delta = series.diff()
     positive = delta.copy()
     negative = delta.copy()

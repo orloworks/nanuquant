@@ -625,7 +625,9 @@ def tail_profile(
     total = float(gains.sum())
     concentration = 0.0
     if gains.shape[0] > 1 and total > 0:
-        concentration = float(gains[gains >= np.quantile(gains, quantile)].sum()) / total
+        # The gains at and above the ``quantile`` rank; by position, so ties don't all count.
+        top = np.sort(gains)[math.ceil(quantile * (gains.shape[0] - 1)) :]
+        concentration = float(top.sum()) / total
     sigma = float(r.std())
     kurt = float(np.mean(((r - r.mean()) / sigma) ** 4)) - 3.0 if sigma > 0 else 0.0
     score = min(0.5 * concentration + 0.5 * min(wr_delta / 0.15, 1.0), 1.0)
@@ -654,7 +656,7 @@ def fragility(win_rates: npt.ArrayLike | pl.Series, counts: npt.ArrayLike | pl.S
     -------
     float
         ``min(1, sqrt(var) / |mean|)`` with ``mean = Σ n·wr / Σ n`` and
-        ``var = Σ n·(wr - mean)² / Σ n``; 0 when the mean is 0; NaN when no cell counts.
+        ``var = Σ n·(wr - mean)² / Σ n``; NaN when the mean is 0 or no cell counts.
         Read it with :func:`fragility_band`.
 
     Raises
@@ -682,7 +684,7 @@ def fragility(win_rates: npt.ArrayLike | pl.Series, counts: npt.ArrayLike | pl.S
         return float("nan")
     mean = float(n @ wr) / weight
     var = float(n @ (wr - mean) ** 2) / weight
-    return 0.0 if mean == 0 else min(1.0, math.sqrt(var) / abs(mean))
+    return float("nan") if mean == 0 else min(1.0, math.sqrt(var) / abs(mean))
 
 
 def fragility_band(score: float) -> str | None:

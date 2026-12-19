@@ -21,7 +21,7 @@ Conventions
 - Convention choices that differ between platforms are explicit keyword arguments,
   never silent defaults: ``percent=`` for units, ``annualize=`` for volatility, and
   ``period=None`` (all-time) vs an integer (rolling window) for drawdown peaks.
-  Composer-compatible strategy engines pin these per indicator.
+  A strategy engine that must match a platform pins these per indicator.
 """
 
 from __future__ import annotations

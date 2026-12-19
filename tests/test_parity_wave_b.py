@@ -109,11 +109,17 @@ def test_rsi_sma_flat_and_rising_read_100():
 def test_bollinger_matches_pandas(prices):
     mid, up, lo = ind.bollinger_bands(prices, 20, 2.0)
     s = prices.to_pandas()
-    m, sd = s.rolling(20).mean().to_numpy(), s.rolling(20).std().to_numpy()
+    m, sd = s.rolling(20).mean().to_numpy(), s.rolling(20).std(ddof=0).to_numpy()
     np.testing.assert_allclose(nan_list(mid), m, rtol=1e-12)
     np.testing.assert_allclose(nan_list(up), m + 2 * sd, rtol=1e-9)
     np.testing.assert_allclose(nan_list(lo), m - 2 * sd, rtol=1e-9)
     assert (mid.name, up.name, lo.name) == ("px_middle", "px_upper", "px_lower")
+
+
+def test_bollinger_uses_population_std():
+    _, up, lo = ind.bollinger_bands(pl.Series([1.0, 2.0, 3.0, 4.0, 5.0]), 5, 2.0)
+    assert up[-1] == pytest.approx(3 + 2 * math.sqrt(2), rel=1e-14)  # population sd is sqrt(2)
+    assert lo[-1] == pytest.approx(3 - 2 * math.sqrt(2), rel=1e-14)
 
 
 def test_bollinger_flat_window_has_zero_width():
@@ -174,15 +180,25 @@ def test_momentum_matches_pandas(daily, func):
     px, dates = daily
     s = pd.Series(px.to_numpy(), index=pd.to_datetime(dates.to_list()))
     p = {m: _months_back_ref(s, m) for m in range(13)}
-    r = {m: (p[0] / p[m] - 1) * 100 for m in (1, 3, 6, 12)}
+    r = {m: p[0] / p[m] - 1 for m in (1, 3, 6, 12)}
     want = {
-        "momentum_13612w": (12 * r[1] + 4 * r[3] + 2 * r[6] + r[12]) / 19,
+        "momentum_13612w": 12 * r[1] + 4 * r[3] + 2 * r[6] + r[12],
         "momentum_13612u": (r[1] + r[3] + r[6] + r[12]) / 4,
-        "sma12_momentum": (13 * p[0] / sum(p[m] for m in range(13)) - 1) * 100,
+        "sma12_momentum": 13 * p[0] / sum(p[m] for m in range(13)) - 1,
     }[func]
     got = nan_list(getattr(ind, func)(px, dates))
     np.testing.assert_allclose(got, want, rtol=1e-12)
     assert np.isnan(got[:250]).all() and np.isfinite(got[300:]).all()
+    pct = nan_list(getattr(ind, func)(px, dates, percent=True))
+    np.testing.assert_allclose(pct, want * 100, rtol=1e-12)
+
+
+def test_13612w_is_keller_score():
+    # 12 P0/P1 + 4 P0/P3 + 2 P0/P6 + P0/P12 - 19, on 1% monthly growth.
+    days = pl.Series([date(2023 + m // 12, m % 12 + 1, 1) for m in range(13)])
+    px = pl.Series([1.01**m for m in range(13)])
+    want = 12 * 1.01 + 4 * 1.01**3 + 2 * 1.01**6 + 1.01**12 - 19
+    assert ind.momentum_13612w(px, days)[-1] == pytest.approx(want, rel=1e-12)
 
 
 def test_month_step_clamps_to_month_end():
@@ -195,7 +211,7 @@ def test_month_step_clamps_to_month_end():
     # Mar 31 minus 1, 3, 6, 12 months: Feb 29 (clamped), Dec 31, Sep 30, Mar 31.
     lookback = [date(2024, 2, 29), date(2023, 12, 31), date(2023, 9, 30), date(2023, 3, 31)]
     p0 = p(date(2024, 3, 31))
-    want = sum((p0 / p(d) - 1) * 100 for d in lookback) / 4
+    want = sum(p0 / p(d) - 1 for d in lookback) / 4
     assert ind.momentum_13612u(px, days)[-1] == pytest.approx(want, rel=1e-14)
 
 
@@ -205,6 +221,8 @@ def test_momentum_validation(daily):
         ind.momentum_13612w(px, dates[:-1])
     with pytest.raises(ValueError):
         ind.momentum_13612w(px, dates.reverse())
+    with pytest.raises(ValueError, match="nulls"):
+        ind.momentum_13612w(px, dates.clone().scatter(5, None))
     with pytest.raises(TypeError):
         ind.momentum_13612w(px, pl.Series(range(len(px))))
     with pytest.raises(TypeError):
@@ -280,7 +298,7 @@ def test_namespace_dates_and_aroon(daily):
 
 
 def test_kde_matches_scipy():
-    r = pl.Series(np.random.default_rng(3).standard_t(4, 300) * 0.01)
+    r = pl.Series(np.random.default_rng(3).standard_t(4, 3000) * 0.01)  # several grid blocks
     x = r.to_numpy()
     q25, q75 = np.percentile(x, [25, 75])
     h = 0.9 * min(x.std(ddof=1), (q75 - q25) / 1.34) * len(x) ** -0.2
@@ -453,7 +471,9 @@ def test_tail_profile_edges():
     short = nq.tail_profile(pl.Series([0.01, -0.01, 0.02, 0.01]))
     assert all(math.isnan(v) for v in short.values())
     flat = nq.tail_profile(pl.Series([0.5] * 8))
-    assert flat["excess_kurtosis"] == 0.0 and flat["tail_concentration"] == 1.0
+    assert (
+        flat["excess_kurtosis"] == 0.0 and flat["tail_concentration"] == 1 / 8
+    )  # tied: top rank only
     assert flat["stripped_win_rate"] == flat["base_win_rate"] == 1.0  # nothing below the cutoff
     one_gain = nq.tail_profile(pl.Series([0.01, -0.01, -0.02, -0.01, -0.03]))
     assert one_gain["tail_concentration"] == 0.0
@@ -479,7 +499,7 @@ def test_fragility_matches_weighted_cv():
 
 def test_fragility_edges():
     assert nq.fragility([0.5, 0.5], [10, 10]) == 0.0
-    assert nq.fragility([0.0, 0.0], [10, 10]) == 0.0  # mean 0
+    assert math.isnan(nq.fragility([0.0, 0.0], [10, 10]))  # mean 0: no scale
     assert nq.fragility([0.1, 0.9], [10, 10]) == pytest.approx(0.8)
     assert nq.fragility([0.0, 1.0], [3, 1]) == 1.0  # sqrt(0.1875) / 0.25 is capped
     assert math.isnan(nq.fragility([0.5], [0]))

@@ -399,7 +399,8 @@ class TestMwr:
             for k in np.flatnonzero(np.sign(npv[:-1]) != np.sign(npv[1:]))
         ]
         np.testing.assert_allclose(found, [0.02, 0.025, 0.16, 0.17], atol=1e-6)
-        assert mwr(amounts, dates) == pytest.approx(found[2], abs=1e-11)
+        # The solver stops at 1e-10 relative to 1 + r; platforms land anywhere inside it.
+        assert mwr(amounts, dates) == pytest.approx(0.16, abs=1e-9)
 
     def test_extreme_rates_converge(self) -> None:
         start = datetime(2020, 1, 1)

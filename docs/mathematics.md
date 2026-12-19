@@ -181,6 +181,10 @@ and its length is the number of periods after the peak, up to but not including 
 period that sets the new peak.
 An episode still open at the end counts every period after its peak.
 
+Time under water is the share of periods with $DD_t < 0$, and the average under water is
+$\frac{1}{n}\sum_t DD_t$. Episode lengths also count periods flat at the peak, so time under
+water is not the episode lengths divided by $n$.
+
 ---
 
 ## Performance Ratios

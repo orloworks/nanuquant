@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-18
+
+### Added
+
+- **`drawdown_stats`** has two more keys: **`time_underwater`**, the share of periods whose wealth is strictly under its running peak, and **`avg_underwater`**, the mean drawdown over all periods (periods at a peak count as 0). Both 0.0 for an empty series. `time_underwater` is not the episode durations over `n`: an episode's duration also counts periods flat at the peak.
+- **`distribution`** reports, for every period, **`median`**, **`p5`**, **`p95`** (linear-interpolation quantiles, numpy's default), **`pct_positive`** (returns strictly above 0 over all periods) and **`skew`** / **`kurtosis`** (the library's `skewness` and `kurtosis`; 0 for a period whose values are all equal). The new **`bins`** option adds a **`histogram`** per period, `histogram(values, bins=bins)`; without it the output has no `histogram` key.
+- **`worst_periods(returns, window, k=5)`**: the `k` worst non-overlapping windows of `window` consecutive periods, as a DataFrame of `start`, `end` (inclusive positions) and `return` (`prod(1 + r) - 1`), worst first. Windows holding a missing value are skipped and a window with a return of -100% or worse is -1. Picked greedily: worst first, the earlier window on a tie, skipping any that overlaps one already taken.
+
 ## [0.12.1] - 2026-12-18
 
 0.12.0 was tagged but its release build failed on one test tolerance, so it was never published; 0.12.1 includes everything below.

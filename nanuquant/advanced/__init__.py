@@ -1,5 +1,23 @@
 """Advanced metrics modules."""
 
+from nanuquant.advanced.resampling import (
+    MeanDifferenceResult,
+    MonteCarloResult,
+    OptimalBlockLength,
+    PathPermutationResult,
+    RealityCheckResult,
+    RomanoWolfResult,
+    SliceBootstrapResult,
+    SpaResult,
+    bootstrap_mean_difference,
+    monte_carlo,
+    optimal_block_length,
+    path_permutation_drawdown,
+    reality_check,
+    romano_wolf,
+    slice_growth_bootstrap,
+    spa_test,
+)
 from nanuquant.advanced.trades import (
     adjusted_sortino,
     cpc_index,
@@ -28,4 +46,21 @@ __all__ = [
     "sqn",
     "expectancy",
     "k_ratio",
+    # Resampling
+    "MeanDifferenceResult",
+    "MonteCarloResult",
+    "OptimalBlockLength",
+    "PathPermutationResult",
+    "RealityCheckResult",
+    "RomanoWolfResult",
+    "SliceBootstrapResult",
+    "SpaResult",
+    "bootstrap_mean_difference",
+    "monte_carlo",
+    "optimal_block_length",
+    "path_permutation_drawdown",
+    "reality_check",
+    "romano_wolf",
+    "slice_growth_bootstrap",
+    "spa_test",
 ]

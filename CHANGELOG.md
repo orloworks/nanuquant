@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-18
+
+### Added
+
+- **Resampling** (`nanuquant.advanced.resampling`, also at the top level). Every function is seeded: a seed (an int, reduced modulo 2^64) gives the same resample indices bit for bit on every platform and in the TypeScript port, and statistics computed from them agree to floating-point tolerance. Every p-value is `(1 + #{at least as extreme}) / (B + 1)`, so none is ever 0.
+  - **`optimal_block_length(returns)`**: the Politis-White (2004) block length with the Patton-Politis-White (2009) correction, for the stationary and circular bootstraps, using the textbook sample autocovariances.
+  - **`bootstrap_mean_difference(strategy, baseline)`**: a stationary-bootstrap test of the mean return difference. Returns a null-centred one-sided p-value and a percentile confidence interval.
+  - **`reality_check`**, **`spa_test`**, **`romano_wolf`**: White's Reality Check, Hansen's SPA (lower, consistent and upper p-values) and Romano-Wolf stepdown adjusted p-values over many candidates, using the stationary bootstrap. SPA and Romano-Wolf studentise by a fixed full-sample long-run standard deviation; SPA floors its statistic at zero, as Hansen defines it; Romano-Wolf is fully centred and controls the family-wise error rate asymptotically.
+  - **`monte_carlo(returns)`**: bootstrapped equity paths. The resampling method is `"stationary"` (default), `"circular"` or `"iid"`, with an automatic block length. Returns the final return, maximum drawdown and its duration, and return-to-volatility for each path, plus percentile bands. A return of -100% or worse is ruin and the path stays at -1. Paths are simulated in chunks: 10,000 × 1,260 paths hold a 100 MB result matrix and peak near 300 MB; 10,000 × 252 paths run in well under a second.
+  - **`slice_growth_bootstrap`** and **`path_permutation_drawdown`**: diagnostics for walk-forward slices.
+- Random numbers come from xoshiro128** by David Blackman and Sebastiano Vigna (2018, CC0), seeded through splitmix64 by Sebastiano Vigna (2015, public domain). Both are implemented in the library itself, so there are still no new runtime dependencies.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added

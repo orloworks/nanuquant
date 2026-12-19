@@ -357,6 +357,26 @@ nq.monte_carlo(
 
 Bootstrapped equity paths of `horizon` periods (default: the sample length). Per path: the compounded return, the maximum drawdown (≤ 0, from starting capital 1.0), the longest drawdown in periods, and annualised return over annualised volatility. `bands` is a DataFrame with a `day` column (0 to `horizon`) and one cumulative-return column per percentile (`p5`, `p25`, ...). `paths` (`n_sims x (horizon + 1)` cumulative returns) only with `return_paths=True`. Wealth compounds as `cumprod(max(1 + r, 0))`: a return of -100% or worse is ruin, and the path stays at -1 from then on. `percentiles` must lie in `[0, 100]`; `n_sims` and `horizon` must be positive ints. Paths are simulated in chunks, so memory holds one cumulative-return matrix (`n_sims x (horizon + 1)` float64, about 100 MB for 10,000 x 1,260) plus a chunk of working space. 10,000 paths of 252 days run in about a tenth of a second.
 
+### monte_carlo_calibration
+
+```python
+nq.monte_carlo_calibration(
+    returns: pl.Series, *, train, test, step=None, embargo=0, mode="rolling",
+    n_sims=2000, method="stationary", block_length=None, seed=42,
+) -> MonteCarloCalibration
+# (windows, realized, simulated_median, pit, block_lengths,
+#  coverage_50, coverage_90, mean_pit, ks_statistic)
+```
+
+Checks whether `monte_carlo` bands were honest about what followed. Missing values are dropped and `windows` come from `walk_forward_windows` on what remains (its errors pass through; no window fitting raises `InsufficientDataError`). Window `w` runs `monte_carlo` on its train slice with `horizon` = test length and seed `splitmix64(seed, w)`, then places the realised test return, `prod(max(1 + r, 0)) - 1`, among the `n_sims` simulated finals:
+
+- `pit`: `(#{final < realized} + #{final == realized} / 2) / n_sims`, the probability integral transform.
+- `simulated_median`: median simulated final. `block_lengths`: the block length `monte_carlo` used.
+- `coverage_50` / `coverage_90`: share of windows whose realised return lies within the simulated p25-p75 / p5-p95 (linear quantiles).
+- `mean_pit`, and `ks_statistic`, the Kolmogorov-Smirnov distance of the PIT values from Uniform(0, 1).
+
+Calibrated bands give PIT values near uniform: `mean_pit` near 0.5, coverage near 0.5 and 0.9. A `mean_pit` well below 0.5 says the simulation was too optimistic for what followed; coverage below nominal says the bands were too narrow (a regime change, or a block length too short to carry volatility clustering). There is no p-value: when `step < test` the test slices overlap and the PIT values are dependent. An automatic block length needs `train >= 11`.
+
 ### slice_growth_bootstrap, path_permutation_drawdown
 
 ```python

@@ -227,9 +227,16 @@ def test_sortino_ddof():
     assert nq.sortino(pl.Series([0.01]), ddof=1) == 0.0
 
 
-def test_cvar_strict_falls_back_to_var():
-    flat = pl.Series([0.01] * 20)
+@pytest.mark.parametrize("level", [0.01, 0.5, 0.0])
+def test_cvar_strict_falls_back_to_var(level):
+    flat = pl.Series([level] * 20)
     assert nq.cvar(flat, strict=True) == nq.var(flat)
+
+
+@pytest.mark.parametrize("level", [0.5, 0.0, -0.25])
+def test_var_of_zero_std_series_is_its_mean(level):
+    # std is exactly 0 here on every platform; scipy's ppf would return NaN
+    assert nq.var(pl.Series([level] * 20)) == level
 
 
 def test_cvar_strict_excludes_the_cutoff():

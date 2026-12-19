@@ -124,6 +124,8 @@ def var(
     if mean_ret is None or std_ret is None:
         return 0.0
 
+    if std_ret == 0:
+        return float(mean_ret)  # a zero-width normal is its mean; scipy's ppf gives NaN
     # Use scipy's norm.ppf to match QuantStats exactly
     return float(scipy_stats.norm.ppf(1 - confidence, mean_ret, sigma * std_ret))
 

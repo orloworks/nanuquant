@@ -30,6 +30,14 @@ except ImportError:
 # Import namespace to register it with Polars
 from nanuquant import indicators
 from nanuquant.advanced import (
+    MeanDifferenceResult,
+    MonteCarloResult,
+    OptimalBlockLength,
+    PathPermutationResult,
+    RealityCheckResult,
+    RomanoWolfResult,
+    SliceBootstrapResult,
+    SpaResult,
     # Trading metrics
     adjusted_sortino,
     cpc_index,
@@ -43,6 +51,16 @@ from nanuquant.advanced import (
     smart_sharpe,
     smart_sortino,
     sqn,
+)
+from nanuquant.advanced.resampling import (
+    bootstrap_mean_difference,
+    monte_carlo,
+    optimal_block_length,
+    path_permutation_drawdown,
+    reality_check,
+    romano_wolf,
+    slice_growth_bootstrap,
+    spa_test,
 )
 from nanuquant.config import DEFAULT_CONFIG, MetricsConfig, get_config, set_config
 from nanuquant.core import (
@@ -307,6 +325,23 @@ __all__ = [
     "sqn",
     "expectancy",
     "k_ratio",
+    # Resampling
+    "MeanDifferenceResult",
+    "MonteCarloResult",
+    "OptimalBlockLength",
+    "PathPermutationResult",
+    "RealityCheckResult",
+    "RomanoWolfResult",
+    "SliceBootstrapResult",
+    "SpaResult",
+    "bootstrap_mean_difference",
+    "monte_carlo",
+    "optimal_block_length",
+    "path_permutation_drawdown",
+    "reality_check",
+    "romano_wolf",
+    "slice_growth_bootstrap",
+    "spa_test",
     # Institutional / Robustness metrics
     "probabilistic_sharpe_ratio",
     "minimum_track_record_length",

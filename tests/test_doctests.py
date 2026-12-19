@@ -11,6 +11,7 @@ import importlib
 
 import pytest
 
+from nanuquant.advanced import resampling
 from nanuquant.core import performance, periods, risk, timeseries
 from nanuquant.institutional import oos, robustness
 
@@ -22,7 +23,7 @@ FLAGS = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
 
 @pytest.mark.parametrize(
     "module",
-    [distribution, risk, performance, periods, timeseries, robustness, oos],
+    [distribution, risk, performance, periods, timeseries, robustness, oos, resampling],
     ids=lambda m: m.__name__,
 )
 def test_docstring_examples(module) -> None:

@@ -9,13 +9,17 @@ All implementations use native Polars operations for optimal performance.
 from __future__ import annotations
 
 import math
+import numbers
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import polars as pl
 
+from nanuquant.core.distribution import kurtosis, skewness
 from nanuquant.core.risk import to_drawdown_series
 from nanuquant.core.utils import compound_returns, synthetic_dates, to_float_series
-from nanuquant.core.validation import align_dates, validate_returns
+from nanuquant.core.validation import align_dates, validate_probability, validate_returns
 
 
 def yearly_returns(
@@ -216,25 +220,27 @@ def drawdown_details(
         - end: End date/index of drawdown (when recovered)
         - depth: Maximum drawdown depth (negative value)
         - length: Number of periods in drawdown
+        - time_to_valley: Number of periods from the peak (start) to the valley
         - recovery: Number of periods to recover (None if not yet recovered)
 
         Positions (start/valley/end without dates) refer to the input, gaps
-        included, so they line up with the caller's rows; length and recovery
-        count observed periods only, so a gap inside an episode doesn't add one.
+        included, so they line up with the caller's rows; length, time_to_valley
+        and recovery count observed periods only, so a gap inside an episode
+        doesn't add one.
 
     Examples
     --------
     >>> import polars as pl
     >>> returns = pl.Series([0.10, -0.15, -0.10, 0.05, 0.20, -0.25, 0.10])
     >>> drawdown_details(returns)
-    shape: (1, 6)
-    ┌───────┬────────┬─────┬───────────┬────────┬──────────┐
-    │ start ┆ valley ┆ end ┆ depth     ┆ length ┆ recovery │
-    │ ---   ┆ ---    ┆ --- ┆ ---       ┆ ---    ┆ ---      │
-    │ i64   ┆ i64    ┆ i64 ┆ f64       ┆ i64    ┆ i64      │
-    ╞═══════╪════════╪═════╪═══════════╪════════╪══════════╡
-    │ 0     ┆ 5      ┆ 6   ┆ -0.277075 ┆ 7      ┆ null     │
-    └───────┴────────┴─────┴───────────┴────────┴──────────┘
+    shape: (1, 7)
+    ┌───────┬────────┬─────┬───────────┬────────┬────────────────┬──────────┐
+    │ start ┆ valley ┆ end ┆ depth     ┆ length ┆ time_to_valley ┆ recovery │
+    │ ---   ┆ ---    ┆ --- ┆ ---       ┆ ---    ┆ ---            ┆ ---      │
+    │ i64   ┆ i64    ┆ i64 ┆ f64       ┆ i64    ┆ i64            ┆ i64      │
+    ╞═══════╪════════╪═════╪═══════════╪════════╪════════════════╪══════════╡
+    │ 0     ┆ 5      ┆ 6   ┆ -0.277075 ┆ 7      ┆ 5              ┆ null     │
+    └───────┴────────┴─────┴───────────┴────────┴────────────────┴──────────┘
     """
     # Without dates, report positions in the input series (missing returns included),
     # so the indices line up with the caller's data and with to_drawdown_series.
@@ -249,6 +255,7 @@ def drawdown_details(
             "end": pl.Series([], dtype=dates.dtype),
             "depth": pl.Series([], dtype=pl.Float64),
             "length": pl.Series([], dtype=pl.Int64),
+            "time_to_valley": pl.Series([], dtype=pl.Int64),
             "recovery": pl.Series([], dtype=pl.Int64),
         }
     )
@@ -326,6 +333,7 @@ def drawdown_details(
     period_stats = period_stats.with_columns(
         [
             (pl.col("end_idx") - pl.col("start_idx") + 1).alias("length"),
+            (pl.col("valley_idx") - pl.col("start_idx")).alias("time_to_valley"),
             pl.when(pl.col("recovered"))
             .then(pl.col("end_idx") - pl.col("valley_idx"))
             .otherwise(None)
@@ -349,6 +357,7 @@ def drawdown_details(
             "end": [dates_list[int(i)] for i in period_stats["end_idx"].to_list()],
             "depth": period_stats["depth"].to_list(),
             "length": period_stats["length"].to_list(),
+            "time_to_valley": period_stats["time_to_valley"].to_list(),
             "recovery": period_stats["recovery"].to_list(),
         },
         schema={
@@ -357,6 +366,7 @@ def drawdown_details(
             "end": dates.dtype,
             "depth": pl.Float64,
             "length": pl.Int64,
+            "time_to_valley": pl.Int64,
             "recovery": pl.Int64,
         },
     )
@@ -464,6 +474,171 @@ def drawdown_stats(returns: pl.Series) -> dict[str, float]:
         "episodes": len(episodes),
         "time_underwater": time_underwater,
         "avg_underwater": avg_underwater,
+    }
+
+
+def _check_bins(bins: int | None) -> None:
+    """Raise unless ``bins`` is None or a positive integer."""
+    if bins is not None and (
+        isinstance(bins, bool) or not isinstance(bins, numbers.Integral) or bins < 1
+    ):
+        raise ValueError(f"bins must be >= 1, got {bins}")
+
+
+def summary_stats(
+    values: pl.Series | Sequence[float | None],
+    *,
+    bins: int | None = None,
+) -> dict[str, Any]:
+    """Summarise a sample: count, moments, extremes and percentiles.
+
+    Parameters
+    ----------
+    values : pl.Series or sequence of float
+        The sample. Missing values (None or NaN) are dropped first.
+    bins : int, optional
+        When given, the result also carries ``'histogram'``: ``histogram(values,
+        bins=bins)`` of the cleaned values (an empty histogram when there are none).
+        Must be a positive integer.
+
+    Returns
+    -------
+    dict
+        - 'mean'
+        - 'std': sample standard deviation (ddof=1); 0.0 below 2 values
+        - 'min', 'max'
+        - 'count': number of values
+        - 'median', 'p5', 'p95': 50th, 5th and 95th percentiles (linear interpolation,
+          numpy's default method)
+        - 'pct_positive': share of values strictly above 0 (a zero counts in the
+          denominator)
+        - 'skew', 'kurtosis': :func:`nanuquant.skewness` and :func:`nanuquant.kurtosis`
+          (bias-corrected, excess kurtosis); 0.0 below 3 and 4 values and when all
+          values are equal
+        - 'histogram': only when ``bins`` is given, a ``pl.DataFrame``
+
+        With no values, count is 0 and every other number is 0.0.
+
+    Examples
+    --------
+    >>> stats = summary_stats([0.01, -0.02, None, 0.03, 0.0])
+    >>> stats["count"], stats["median"], stats["pct_positive"]
+    (4, 0.005, 0.5)
+    """
+    _check_bins(bins)
+    if not isinstance(values, pl.Series):
+        values = pl.Series(values, dtype=pl.Float64)
+    series = to_float_series(validate_returns(values, allow_empty=True))
+    count = len(series)
+
+    def pct(q: float) -> float:
+        value = series.quantile(q, interpolation="linear")
+        return float(value) if value is not None else 0.0
+
+    flat = count == 0 or series.min() == series.max()  # no spread: moments undefined, report 0
+    stats: dict[str, Any] = {
+        "mean": float(series.mean()) if count else 0.0,  # type: ignore[arg-type]
+        "std": float(series.std()) if count > 1 else 0.0,  # type: ignore[arg-type]
+        "min": float(series.min()) if count else 0.0,  # type: ignore[arg-type]
+        "max": float(series.max()) if count else 0.0,  # type: ignore[arg-type]
+        "count": count,
+        "median": pct(0.5),
+        "p5": pct(0.05),
+        "p95": pct(0.95),
+        "pct_positive": float((series > 0).sum()) / count if count else 0.0,
+        "skew": 0.0 if flat else skewness(series),
+        "kurtosis": 0.0 if flat else kurtosis(series),
+    }
+    if bins is not None:
+        stats["histogram"] = histogram(series, bins=bins)
+    return stats
+
+
+def drawdown_distribution(
+    returns: pl.Series,
+    *,
+    min_depth: float = 0.0,
+    bins: int | None = None,
+) -> dict[str, Any]:
+    """Distributions of drawdown-episode depths and durations.
+
+    Episodes are those of :func:`drawdown_details`: one starts when the drawdown
+    falls below 0 and ends on the first period the drawdown is back to >= 0. The
+    starting capital 1.0 counts as a peak, and wealth at or below zero is ruin (a
+    drawdown of -1 that never recovers).
+
+    Durations count observed periods (missing returns are dropped first). With the
+    peak at observed period ``p`` (``-1`` for the starting capital), the first
+    deepest point at ``v`` and the recovery at ``e``:
+
+    - time to valley = ``v - p`` (``drawdown_details``' ``time_to_valley``)
+    - recovery time = ``e - v`` (``drawdown_details``' ``recovery``)
+    - duration = ``e - p``
+
+    Parameters
+    ----------
+    returns : pl.Series
+        Period returns. Missing values are dropped.
+    min_depth : float, default 0.0
+        Keep only episodes at least this deep, ``depth <= -min_depth`` (with 1e-12 of
+        slack for float rounding, so a -10% fall passes ``min_depth=0.1``). 0 keeps all.
+        Must be between 0 and 1.
+    bins : int, optional
+        Passed to every :func:`summary_stats` call, adding a ``'histogram'``.
+
+    Returns
+    -------
+    dict
+        - 'episodes': number of kept episodes
+        - 'unrecovered': how many of them are still open at the end (0 or 1)
+        - 'depth': :func:`summary_stats` of the kept episodes' depths (<= 0)
+        - 'time_to_valley': :func:`summary_stats` of the time to valley, every kept
+          episode (the open one included)
+        - 'recovery_time': :func:`summary_stats` of the recovery time, recovered
+          episodes only
+        - 'duration': :func:`summary_stats` of the duration, recovered episodes only
+
+        With no episodes, the four statistics are the empty summary (count 0).
+
+    Examples
+    --------
+    >>> import polars as pl
+    >>> dist = drawdown_distribution(pl.Series([0.10, -0.15, -0.10, 0.05, 0.30, -0.05]))
+    >>> dist["episodes"], dist["unrecovered"], dist["time_to_valley"]["mean"]
+    (2, 1, 1.5)
+    >>> dist["duration"]["count"], dist["duration"]["max"]
+    (1, 4.0)
+    """
+    validate_probability(min_depth, "min_depth")
+    _check_bins(bins)
+    drawdown = to_drawdown_series(validate_returns(returns, allow_empty=True)).to_list()
+
+    episodes: list[tuple[float, int, int | None]] = []  # (depth, time to valley, recovery)
+    in_dd = False
+    peak = valley = 0
+    depth = 0.0
+    for k, dd in enumerate(drawdown):
+        if dd < 0:
+            if not in_dd:
+                in_dd, peak, valley, depth = True, k - 1, k, dd
+            elif dd < depth:  # strictly deeper: the first deepest point is the valley
+                valley, depth = k, dd
+        elif in_dd:
+            episodes.append((depth, valley - peak, k - valley))
+            in_dd = False
+    if in_dd:
+        episodes.append((depth, valley - peak, None))
+
+    # 1e-12 slack: a -10% fall computes as -0.09999999999999998 and must pass min_depth=0.1
+    kept = [e for e in episodes if e[0] <= -min_depth + 1e-12]
+    recovered = [(d, ttv, rec) for d, ttv, rec in kept if rec is not None]
+    return {
+        "episodes": len(kept),
+        "unrecovered": len(kept) - len(recovered),
+        "depth": summary_stats([d for d, _, _ in kept], bins=bins),
+        "time_to_valley": summary_stats([ttv for _, ttv, _ in kept], bins=bins),
+        "recovery_time": summary_stats([rec for _, _, rec in recovered], bins=bins),
+        "duration": summary_stats([ttv + rec for _, ttv, rec in recovered], bins=bins),
     }
 
 

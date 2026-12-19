@@ -243,9 +243,9 @@ if arch.has_arch_effects:
 | Category | Metrics |
 |----------|---------|
 | **Returns** | `comp`, `cagr`, `avg_return`, `avg_win`, `avg_loss`, `best`, `worst`, `win_rate`, `payoff_ratio`, `profit_factor`, `consecutive_wins`, `consecutive_losses` |
-| **Risk** | `volatility`, `var`, `cvar`, `max_drawdown`, `to_drawdown_series`, `drawdown_details`, `drawdown_stats`, `ulcer_index`, `downside_deviation` |
+| **Risk** | `volatility`, `var`, `cvar`, `max_drawdown`, `to_drawdown_series`, `drawdown_details`, `drawdown_stats`, `drawdown_distribution`, `ulcer_index`, `downside_deviation` |
 | **Performance** | `sharpe`, `sortino`, `calmar`, `omega`, `gain_to_pain_ratio`, `ulcer_performance_index`, `kelly_criterion`, `tail_ratio`, `common_sense_ratio`, `risk_return_ratio`, `recovery_factor`, `greeks`, `information_ratio`, `r_squared`, `treynor_ratio`, `benchmark_correlation` |
-| **Distribution** | `skewness`, `kurtosis`, `jarque_bera`, `shapiro_wilk`, `outlier_win_ratio`, `outlier_loss_ratio`, `expected_return`, `geometric_mean` |
+| **Distribution** | `skewness`, `kurtosis`, `jarque_bera`, `shapiro_wilk`, `outlier_win_ratio`, `outlier_loss_ratio`, `expected_return`, `geometric_mean`, `summary_stats` |
 | **Rolling** | `rolling_volatility`, `rolling_sharpe`, `rolling_sortino`, `rolling_beta`, `rolling_greeks` |
 | **Periods** | `monthly_returns`, `quarterly_returns`, `weekly_returns`, `yearly_returns`, `period_stats`, `trailing_returns` (MTD, YTD, 3M to 10Y) |
 

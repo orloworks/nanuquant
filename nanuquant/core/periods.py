@@ -15,11 +15,12 @@ import numpy as np
 import polars as pl
 from scipy import stats as scipy_stats
 
-from nanuquant.core.distribution import geometric_mean, kurtosis, skewness
+from nanuquant.core.distribution import geometric_mean
 from nanuquant.core.timeseries import (
+    _check_bins,
     _grouped_returns,
-    histogram,
     quarterly_returns,
+    summary_stats,
     yearly_returns,
 )
 from nanuquant.core.utils import synthetic_dates, to_float_series
@@ -159,7 +160,8 @@ def distribution(
           (bias-corrected, excess kurtosis) of the values; 0.0 below 3 and 4 values
           and for a period whose values are all equal
         - 'histogram': only when ``bins`` is given, a ``pl.DataFrame``
-        A field with no values to compute it from is 0.0.
+        A field with no values to compute it from is 0.0. Every field but 'values'
+        and 'outliers' is :func:`nanuquant.summary_stats` of the values.
 
     Notes
     -----
@@ -176,14 +178,14 @@ def distribution(
 
     To compare two series on the same bins, histogram both over a shared range:
 
+    >>> from nanuquant import histogram
     >>> other = distribution(returns * 2)
     >>> a, b = pl.Series(dist["Weekly"]["values"]), pl.Series(other["Weekly"]["values"])
     >>> lo, hi = min(a.min(), b.min()), max(a.max(), b.max())
     >>> hist_a = histogram(a, bins=20, range=(lo, hi))
     >>> hist_b = histogram(b, bins=20, range=(lo, hi))
     """
-    if bins is not None and bins < 1:
-        raise ValueError(f"bins must be >= 1, got {bins}")
+    _check_bins(bins)
     if dates is None:
         dates = synthetic_dates(len(returns))
     returns, dates = align_dates(returns, dates, allow_empty=True)
@@ -228,32 +230,11 @@ def distribution(
 
     def compute_stats(series: pl.Series) -> dict[str, Any]:
         """Compute statistics for a series."""
-        outliers = identify_outliers_iqr(series)
-
-        def pct(q: float) -> float:
-            value = series.quantile(q, interpolation="linear")
-            return float(value) if value is not None else 0.0
-
-        empty = series.is_empty()
-        flat = empty or series.min() == series.max()  # no spread: moments undefined, report 0
-        stats = {
+        return {
             "values": series.to_list(),
-            "outliers": outliers.to_list(),
-            "mean": float(series.mean()) if series.mean() is not None else 0.0,
-            "std": float(series.std()) if series.std() is not None else 0.0,
-            "min": float(series.min()) if series.min() is not None else 0.0,
-            "max": float(series.max()) if series.max() is not None else 0.0,
-            "count": len(series),
-            "median": pct(0.5),
-            "p5": pct(0.05),
-            "p95": pct(0.95),
-            "pct_positive": 0.0 if empty else float((series > 0).sum()) / len(series),
-            "skew": 0.0 if flat else skewness(series),
-            "kurtosis": 0.0 if flat else kurtosis(series),
+            "outliers": identify_outliers_iqr(series).to_list(),
+            **summary_stats(series, bins=bins),
         }
-        if bins is not None:
-            stats["histogram"] = histogram(series, bins=bins)
-        return stats
 
     result: dict[str, dict[str, Any]] = {}
 

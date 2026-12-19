@@ -14,6 +14,16 @@ from nanuquant.institutional.execution import (
     spread_cost,
     vwap_slippage,
 )
+from nanuquant.institutional.oos import (
+    detect_distribution,
+    iota,
+    iota_confidence_interval,
+    oos_aggregate,
+    persistence_rating,
+    purged_kfold,
+    walk_forward_decay,
+    walk_forward_windows,
+)
 from nanuquant.institutional.portfolio import (
     LedoitWolfResult,
     MCRResult,
@@ -32,9 +42,12 @@ from nanuquant.institutional.robustness import (
     benjamini_hochberg,
     deflated_sharpe_ratio,
     expected_max_sharpe,
+    fragility,
+    fragility_band,
     minimum_track_record_length,
     newey_west_t_test,
     probabilistic_sharpe_ratio,
+    tail_profile,
 )
 from nanuquant.institutional.systemic import (
     AbsorptionRatioResult,
@@ -68,6 +81,18 @@ __all__ = [
     "benjamini_hochberg",
     "NeweyWestResult",
     "PSRResult",
+    "tail_profile",
+    "fragility",
+    "fragility_band",
+    # Out-of-sample evaluation
+    "iota",
+    "detect_distribution",
+    "persistence_rating",
+    "iota_confidence_interval",
+    "walk_forward_windows",
+    "purged_kfold",
+    "oos_aggregate",
+    "walk_forward_decay",
     # Volatility metrics
     "arch_effect_test",
     "garch_volatility",

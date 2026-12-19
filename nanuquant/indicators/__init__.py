@@ -27,14 +27,21 @@ Conventions
 from __future__ import annotations
 
 from nanuquant.indicators.core import (
+    aroon,
+    bollinger_bands,
     cumulative_return,
     current_drawdown,
     current_price,
     ema,
+    macd,
     max_drawdown,
+    momentum_13612u,
+    momentum_13612w,
     moving_average_return,
+    ppo,
     rsi,
     sma,
+    sma12_momentum,
     std_dev_return,
     trend_clarity,
 )
@@ -42,14 +49,21 @@ from nanuquant.indicators.namespace import IndicatorsNamespace
 
 __all__ = [
     "IndicatorsNamespace",
+    "aroon",
+    "bollinger_bands",
     "cumulative_return",
     "current_drawdown",
     "current_price",
     "ema",
+    "macd",
     "max_drawdown",
+    "momentum_13612u",
+    "momentum_13612w",
     "moving_average_return",
+    "ppo",
     "rsi",
     "sma",
+    "sma12_momentum",
     "std_dev_return",
     "trend_clarity",
 ]

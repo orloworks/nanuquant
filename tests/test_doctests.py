@@ -11,13 +11,13 @@ import doctest
 import pytest
 
 from nanuquant.core import performance, periods, risk, timeseries
-from nanuquant.institutional import robustness
+from nanuquant.institutional import oos, robustness
 
 FLAGS = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
 
 
 @pytest.mark.parametrize(
-    "module", [risk, performance, periods, timeseries, robustness], ids=lambda m: m.__name__
+    "module", [risk, performance, periods, timeseries, robustness, oos], ids=lambda m: m.__name__
 )
 def test_docstring_examples(module) -> None:
     result = doctest.testmod(module, optionflags=FLAGS, verbose=False)

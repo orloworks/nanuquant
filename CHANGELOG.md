@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-19
+
+### Removed
+
+- **`MetricsConfig.frequency`**: nothing read it, so `MetricsConfig(frequency="W")` never changed a result. Annualization follows `periods_per_year`; set that instead. Passing `frequency` now raises `TypeError`. `FrequencyType`, `ANNUALIZATION_PERIODS`, `infer_frequency` and `get_annualization_factor(frequency=...)` are unchanged. `var_confidence` and `rolling_window` stay: they are the defaults for `compute_risk_metrics` / the report and for the rolling functions. The quickstart no longer shows `frequency=` in its config examples.
+
 ## [0.15.0] - 2026-12-18
 
 ### Added

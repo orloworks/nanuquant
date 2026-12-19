@@ -171,6 +171,16 @@ def test_rolling_correlation_flat_window_is_nan_and_missing_is_null():
     assert got[6] is None and got[7] is None
 
 
+def test_rolling_correlation_on_level_data_matches_numpy():
+    rng = np.random.default_rng(0)
+    a = 1e8 + rng.normal(size=60)
+    b = 2 * a + rng.normal(size=60)
+    got = nq.rolling_correlation(pl.Series(a), pl.Series(b), rolling_period=10).to_list()
+    want = [np.corrcoef(a[i - 9 : i + 1], b[i - 9 : i + 1])[0, 1] for i in range(9, 60)]
+    assert np.allclose(got[9:], want, rtol=1e-9, atol=0)
+    assert max(abs(x) for x in got[9:]) <= 1.0
+
+
 # --- Regression and trend clarity ------------------------------------------------------------
 
 
@@ -197,6 +207,12 @@ def test_trend_clarity():
         ind.trend_clarity(p, 2)
     df = pl.DataFrame({"p": [1.0, 3.0, 2.0, 4.0]})
     assert df.select(pl.col("p").ind.trend_clarity(4)).item(3, 0) == pytest.approx(0.64)
+
+
+@pytest.mark.parametrize("level", [0.1, 0.7, 3.3, 100.1])
+@pytest.mark.parametrize("period", [3, 7])
+def test_trend_clarity_flat_inexact_constant_is_null(level, period):
+    assert ind.trend_clarity(pl.Series([level] * 20), period).drop_nulls().len() == 0
 
 
 # --- Opt-in conventions ----------------------------------------------------------------------
@@ -262,7 +278,12 @@ def test_namespace_passthroughs():
         0.0,
         0.5,
     ]
-    assert df.select(col.rolling_cagr(rolling_period=2)).height == 4
-    assert df.select(col.consecutive_wins(zeros="skip")).item() == 1
+    assert nan_eq(
+        df.select(col.rolling_cagr(rolling_period=2))["r"].to_list(),
+        nq.rolling_cagr(df["r"], rolling_period=2).to_list(),
+    )
+    df2 = pl.DataFrame({"r": [0.1, 0.0, 0.1]})
+    assert df2.select(pl.col("r").metrics.consecutive_wins(zeros="skip")).item() == 2
+    assert df2.select(pl.col("r").metrics.consecutive_wins()).item() == 1
     assert df.select(col.sortino(ddof=1)).item() == nq.sortino(df["r"], ddof=1)
     assert df.select(col.cvar(strict=True)).item() == nq.cvar(df["r"], strict=True)

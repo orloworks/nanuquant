@@ -298,7 +298,8 @@ def _window_r_squared(s: pl.Series, period: int) -> pl.Series:
             sxy = yc @ xc
             with np.errstate(divide="ignore", invalid="ignore"):
                 r2 = sxy * sxy / (sxx * syy)
-            r2[~(syy > 0)] = np.nan  # flat window (or a missing price): undefined
+            # Exact flatness: w.mean() leaves residue, so syy of a constant 0.1 window is ~1e-33.
+            r2[~(syy > 0) | (w.max(axis=1) == w.min(axis=1))] = np.nan  # flat or missing
             first = start + period - 1
             out[first : first + w.shape[0]] = r2
     return pl.Series(s.name, out, dtype=pl.Float64)

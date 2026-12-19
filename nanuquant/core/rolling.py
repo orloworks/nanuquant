@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import polars as pl
+from numpy.lib.stride_tricks import sliding_window_view
 
 from nanuquant.config import get_config
 from nanuquant.core.returns import excess_returns
@@ -382,17 +384,25 @@ def rolling_correlation(
     if returns.is_empty() or len(returns) < rolling_period:
         return pl.Series("rolling_correlation", [None] * len(returns), dtype=pl.Float64)
 
-    frame = pl.DataFrame({"r": to_float_series(returns), "b": to_float_series(benchmark)})
     w = rolling_period
-    r, b = pl.col("r"), pl.col("b")
-    mean_r, mean_b = r.rolling_mean(w), b.rolling_mean(w)
-    cov = (r * b).rolling_mean(w) - mean_r * mean_b
-    var_r = (r * r).rolling_mean(w) - mean_r * mean_r
-    var_b = (b * b).rolling_mean(w) - mean_b * mean_b
-    # The moment form leaves rounding residue on a constant window; test flatness exactly.
-    flat = (r.rolling_min(w) == r.rolling_max(w)) | (b.rolling_min(w) == b.rolling_max(w))
-    corr = pl.when(flat).then(float("nan")).otherwise(cov / (var_r * var_b).sqrt())
-    return frame.select(corr).to_series().alias("rolling_correlation")
+    # Centered sums per window: the E[xy]-E[x]E[y] moment form loses every digit on
+    # level data (prices near 1e8) and can leave |corr| above 1.
+    r = to_float_series(returns).to_numpy()  # null -> NaN
+    b = to_float_series(benchmark).to_numpy()
+    out = np.full(len(r), np.nan)
+    rows = max(1, (1 << 18) // w)  # bound the centered copies' memory
+    rw_all, bw_all = sliding_window_view(r, w), sliding_window_view(b, w)
+    for start in range(0, rw_all.shape[0], rows):
+        rw, bw = rw_all[start : start + rows], bw_all[start : start + rows]
+        rc = rw - rw.mean(axis=1, keepdims=True)
+        bc = bw - bw.mean(axis=1, keepdims=True)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            corr = (rc * bc).sum(axis=1) / np.sqrt((rc * rc).sum(axis=1) * (bc * bc).sum(axis=1))
+        flat = (rw.max(axis=1) == rw.min(axis=1)) | (bw.max(axis=1) == bw.min(axis=1))
+        corr[flat] = np.nan  # correlation undefined on a constant window
+        out[start + w - 1 : start + w - 1 + corr.shape[0]] = corr
+    has_null = returns.is_null().cast(pl.Int32).rolling_sum(window_size=w).fill_null(1) > 0
+    return pl.Series("rolling_correlation", out).set(has_null, None)
 
 
 def rolling_beta(

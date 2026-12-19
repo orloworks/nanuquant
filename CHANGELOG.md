@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`hhi(weights)`**, **`effective_holdings(weights)`** (`1 / hhi`) and **`turnover(new, old)`** (`0.5 sum |new - old|`), from `nanuquant.institutional` and the top level. Weights are used as given, not normalised.
 - **`rolling_cagr`**, **`rolling_win_rate`** (`count(r > 0) / window`; a zero return counts as a period, not a win) and **`rolling_correlation`**, also on the `.metrics` namespace (`rolling_cagr`, `rolling_win_rate`). Rolling correlation is NaN where either series is constant over the window.
 - **`linear_regression(values)`**: least-squares fit against the index `0..n-1`, returning `LinearFit(slope, intercept, r_squared)`.
-- **`trend_clarity(prices, period)`** indicator: the r² of a straight-line fit to each window of prices (NaN for a flat window), also on the `.ind` namespace.
+- **`trend_clarity(prices, period)`** indicator: the r² of a straight-line fit to each window of prices (null for a flat window), also on the `.ind` namespace.
 - Opt-in conventions; defaults are unchanged:
   - `sortino(ddof=1)` divides the downside sum of squares by `n - 1` instead of `n`.
   - `cvar(strict=True)` averages only returns strictly below the VaR cutoff, falling back to the cutoff when there are none.

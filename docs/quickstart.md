@@ -198,7 +198,7 @@ from nanuquant.config import MetricsConfig, set_config
 set_config(MetricsConfig(periods_per_year=252))        # daily (default)
 set_config(MetricsConfig(periods_per_year=52))         # weekly
 set_config(MetricsConfig(periods_per_year=12))         # monthly
-set_config(MetricsConfig(periods_per_year=252 * 6.5))  # hourly, 6.5 trading hours a day
+set_config(MetricsConfig(periods_per_year=1638))       # hourly: 252 days x 6.5 trading hours
 ```
 
 ## Generating Reports

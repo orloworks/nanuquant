@@ -5,6 +5,7 @@ description = "Institutional quantitative analytics at Polars speed."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+license-files = ["LICENSE", "LICENSE-gs-quant", "NOTICE"]
 authors = [{ name = "Trade Conductor" }]
 keywords = [
     "polars",
@@ -80,7 +81,10 @@ include = [
     "tests/",
     "docs/",
     "benchmarks/",
+    "scripts/refresh_event_calendars.py",
     "LICENSE",
+    "LICENSE-gs-quant",
+    "NOTICE",
     "README.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",

@@ -66,6 +66,8 @@ from nanuquant.advanced.resampling import (
 )
 from nanuquant.config import DEFAULT_CONFIG, MetricsConfig, get_config, set_config
 from nanuquant.core import (
+    CalendarEvent,
+    EventCalendar,
     LinearFit,
     # Returns
     annualize,
@@ -94,10 +96,16 @@ from nanuquant.core import (
     drawdown_details,
     drawdown_distribution,
     drawdown_stats,
+    earnings_calendar,
     equity_curve,
+    event_study,
     excess_returns,
     # Distribution
     expected_return,
+    exponential_spread_volatility,
+    exponential_volatility,
+    fetch_event_calendar,
+    fomc_calendar,
     gain_to_pain_ratio,
     geometric_mean,
     greeks,
@@ -138,6 +146,7 @@ from nanuquant.core import (
     rolling_sortino,
     rolling_volatility,
     rolling_win_rate,
+    seasonally_adjusted,
     shapiro_wilk,
     sharpe,
     simple_dietz,
@@ -148,6 +157,7 @@ from nanuquant.core import (
     tail_ratio,
     to_drawdown_series,
     trailing_returns,
+    trend,
     treynor_ratio,
     twr,
     ulcer_index,
@@ -156,6 +166,7 @@ from nanuquant.core import (
     volatility,
     weekly_returns,
     win_rate,
+    winsorize,
     worst,
     worst_periods,
     yearly_returns,
@@ -224,6 +235,17 @@ from nanuquant import stats
 from nanuquant.stats import Prices, Returns, extend_pandas
 
 __all__ = [
+    "CalendarEvent",
+    "EventCalendar",
+    "earnings_calendar",
+    "fomc_calendar",
+    "fetch_event_calendar",
+    "event_study",
+    "exponential_spread_volatility",
+    "exponential_volatility",
+    "seasonally_adjusted",
+    "trend",
+    "winsorize",
     "__version__",
     # QuantStats-compatible API
     "stats",

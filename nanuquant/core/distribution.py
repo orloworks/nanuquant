@@ -626,3 +626,19 @@ def kde(
             total[i : i + rows] = np.exp(-0.5 * z * z).sum(axis=1)
         density = total / (r.shape[0] * h * math.sqrt(2 * math.pi))
     return pl.Series("points", grid, dtype=pl.Float64), pl.Series("density", density)
+
+
+def winsorize(values: pl.Series, limit: float = 2.5) -> pl.Series:
+    """Clip to the full-sample mean plus or minus ``limit`` sample standard deviations.
+
+    Adapted from gs-quant (see NOTICE). Preserves row count, order, and missing values.
+    """
+    if not math.isfinite(limit) or limit < 0:
+        raise ValueError("limit must be non-negative and finite")
+    sample = to_float_series(validate_returns(values, allow_empty=True, drop_nulls=False))
+    if sample.is_infinite().any():
+        raise ValueError("values must be finite or missing")
+    center, scale = sample.mean(), sample.std(ddof=1)
+    if scale is None:
+        return sample
+    return sample.clip(center - limit * scale, center + limit * scale)

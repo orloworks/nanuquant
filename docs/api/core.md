@@ -14,6 +14,8 @@ This document covers the core metrics modules in NanuQuant.
 - [Rolling Metrics](#rolling-metrics)
 - [Period Analysis](#period-analysis)
 - [Timeseries Functions](#timeseries-functions)
+- [Seasonal Adjustment, Exponential Volatility, and Event Studies](#seasonal-adjustment-exponential-volatility-and-event-studies)
+  - [Event Calendars](#event-calendars)
 - [Utility Functions](#utility-functions)
 
 ---
@@ -1364,3 +1366,73 @@ freq = infer_frequency(dates)  # Returns "D", "W", "M", etc.
 - [Advanced Trading Metrics](advanced.md)
 - [Institutional Metrics](institutional.md)
 - [Mathematical Formulas](../mathematics.md)
+
+## Seasonal adjustment, exponential volatility, and event studies
+
+These functions are available in both NanuQuant libraries.
+
+| Python | TypeScript | Calculation |
+|---|---|---|
+| `seasonally_adjusted` | `seasonallyAdjusted` | Removes the repeating seasonal component |
+| `trend` | `trend` | Centered moving-average trend |
+| `winsorize` | `winsorize` | Clips at the sample mean ± a multiple of the sample standard deviation |
+| `exponential_volatility` | `exponentialVolatility` | Annualized sample volatility of simple price returns, in percent |
+| `exponential_spread_volatility` | `exponentialSpreadVolatility` | Annualized sample volatility of consecutive spread changes, in the original spread units |
+| `event_study` | `eventStudy` | Abnormal returns and their cumulative sum in observation windows around events |
+
+```python
+nq.seasonally_adjusted(monthly_sales, dates=month_dates, freq="year", method="multiplicative")
+nq.trend(monthly_sales, period=12)
+nq.winsorize(returns, limit=2.5)
+nq.exponential_volatility(prices, beta=0.75, periods_per_year=252)
+nq.exponential_spread_volatility(spreads)
+nq.event_study(returns, dates, announcement_dates, benchmark=benchmark_returns, before=5, after=10)
+```
+
+- **Seasonal decomposition** uses a centered moving average with half-weighted endpoints for even periods. It requires finite data and at least two full cycles. The multiplicative model requires positive values. Both functions return null at the edges and use future observations. Supply a period of at least two observations or pass dates and a cycle frequency. Dates must be strictly increasing on the UTC calendar. Inference supports daily and weekday data (weekly cycles of 7 and 5), weekly observations (month/quarter/year cycles of 4/13/52), monthly observations (quarter/year cycles of 3/12), and quarterly observations (year cycles of 4). Daily grids use 30/91/365 for month/quarter/year cycles. Daily gaps of up to seven days between observations are forward-filled for inference. Output positions always follow the original rows.
+- **Winsorization** uses the full sample and preserves order, length, and missing positions. Fewer than two observations leave values unchanged.
+- **Exponential volatility** defaults to `beta=0.75` and `periods_per_year=252`. Both functions use recursive weights and a sample variance correction. Missing levels leave a gap in the changes, age the weights, and carry the last estimate. Price volatility treats non-positive prices as missing. Two valid changes are required for the first estimate, and `beta=0` leaves it undefined.
+- **Event windows** count observations before and after the nearest in-range UTC date for plain date inputs (14 each by default). Ties use the earlier observation, windows clip at the data boundaries, and duplicate event days are combined. The benchmark is optional and defaults to zero expected return. The result DataFrame contains `event_date`, `matched_date`, `date`, `offset`, `abnormal_return`, and `cumulative_abnormal_return`. The cumulative sum starts at the first row of each window and becomes null for the rest of that window after any missing return.
+
+### Event calendars
+
+`fomc_calendar()` includes published Federal Reserve policy statements from 2006 onward. Multi-day meetings use the statement date. Historical statements without a published time use same-day alignment. [Federal Reserve historical archive](https://www.federalreserve.gov/monetarypolicy/fomc_historical_year.htm)
+
+`earnings_calendar()` covers the Magnificent Seven from 2010 or their first public releases. Pass `AAPL`, `AMZN`, `GOOGL`, `META`, `MSFT`, `NVDA`, or `TSLA`. `GOOG` resolves to Alphabet's `GOOGL` calendar. Both calendars accept inclusive `start` and `end` bounds. Earnings history matches quarterly filings with their SEC results releases. Issuer releases supply dates where the filing time differs. For other SEC-derived rows, the acceptance time in U.S. Eastern time is used as a proxy for release timing. [SEC EDGAR Submissions API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
+
+```python
+from datetime import date
+
+import nanuquant as nq
+
+fed = nq.event_study(returns, dates, nq.fomc_calendar(), before=2, after=5)
+earnings = nq.event_study(
+    returns,
+    dates,
+    nq.earnings_calendar(symbols=["AAPL", "NVDA"]),
+    benchmark=benchmark_returns,
+    before=2,
+    after=5,
+)
+
+calendar = nq.EventCalendar((
+    nq.CalendarEvent(date(2026, 11, 2), "Earnings release", symbol="AAPL", after_close=True),
+))
+custom = nq.event_study(returns, dates, calendar)
+```
+
+Calendar studies use daily close-to-close observations. Pass each release as a date in the market's calendar. Day zero is the first observation on or after the release day, or strictly after it for an after-close release. An event outside the observation range or without an eligible observation is skipped. Separate events on the same date keep separate windows. Passing plain dates continues to use nearest-date matching.
+
+Supply one close-to-close return per date, in strictly increasing date order. Align the optional `benchmark` series to the same dates before calling the study. Abnormal return is the input return minus the benchmark return. `cumulative_abnormal_return` adds those differences from the first observation in each window. Set `before=0` to start the cumulative calculation at day zero. A missing input or benchmark return leaves the rest of that window’s cumulative return as null.
+
+Calendar DataFrames also contain `event_label`, `event_symbol`, `event_after_close`, and `event_source_url`. Use an `EventCalendar` with your own records for other tickers or markets.
+
+The bundled calendar works offline. The GitHub Actions refresh is scheduled for 11:19 UTC each day. The shared feed becomes available after the workflow lands on the default branch and publishes its first snapshot to `calendar-data`. Fetch it once per analysis and pass it to either selector to use the latest published calendar without upgrading the package.
+
+```python
+snapshot = nq.fetch_event_calendar()
+latest_big_tech = nq.earnings_calendar(symbols=["AMZN", "GOOGL", "META"], snapshot=snapshot)
+latest_fed = nq.fomc_calendar(snapshot=snapshot)
+```
+
+The feed tracks confirmed releases. Earnings can arrive with a delay from EDGAR and the refresh schedule. If the fetch fails, `fetch_event_calendar()` raises an error. For a repeatable backtest, use the bundled snapshot or keep the exact snapshot used for the analysis. To regenerate the bundled historical snapshot, run `python scripts/refresh_event_calendars.py --backfill --seed nanuquant/core/event_calendars.json --output nanuquant/core/event_calendars.json` and sync it into the TypeScript checkout.

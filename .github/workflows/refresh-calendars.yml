@@ -1,0 +1,62 @@
+name: Refresh event calendars
+
+on:
+  schedule:
+    - cron: '19 11 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/refresh-calendars.yml'
+      - 'scripts/refresh_event_calendars.py'
+      - 'nanuquant/core/event_calendars.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: event-calendar-data
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Refresh from the Federal Reserve and SEC
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch=refs/heads/calendar-data
+          existing="$RUNNER_TEMP/previous-event-calendars.json"
+          output="$RUNNER_TEMP/event-calendars.json"
+          seeds=()
+          existing_ref="$(git ls-remote --heads origin "$branch")"
+          if [[ -n "$existing_ref" ]]; then
+            git fetch origin "$branch:refs/remotes/origin/calendar-data"
+            git show origin/calendar-data:event-calendars.json > "$existing"
+            seeds+=(--seed "$existing")
+          fi
+          python3 scripts/refresh_event_calendars.py "${seeds[@]}" \
+            --seed nanuquant/core/event_calendars.json --output "$output"
+      - name: Publish the shared calendar snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet refs/remotes/origin/calendar-data; then
+            git switch --create calendar-data --track origin/calendar-data
+          else
+            git switch --orphan calendar-data
+          fi
+          cp "$RUNNER_TEMP/event-calendars.json" event-calendars.json
+          git add event-calendars.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Refresh historical event calendars'
+          git push origin HEAD:refs/heads/calendar-data

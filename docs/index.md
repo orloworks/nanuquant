@@ -33,6 +33,7 @@ See the full [Benchmarks](benchmarks.md) page for detailed timing and accuracy t
 ## API Reference
 
 - [Core Metrics](api/core.md) — Returns, risk, performance, distribution, rolling
+- [Event Studies and Calendars](api/core.md#event-calendars) for benchmark-relative returns around FOMC statements and Magnificent Seven earnings
 - [Advanced Trading Metrics](api/advanced.md) — SQN, expectancy, K-ratio, Smart Sharpe
 - [Institutional Analytics](api/institutional.md) — PSR, DSR, GARCH, VaR extensions, portfolio analytics
 

@@ -191,6 +191,30 @@ print(f"Sharpe vs 4%: {nq.sharpe(returns, risk_free_rate=0.04):.4f}")
 print(f"Sharpe vs BIL: {nq.sharpe(returns, risk_free_rate=bil):.4f}")
 ```
 
+### Earnings and FOMC Event Studies
+
+Compare close-to-close returns around a release with a same-date benchmark. The bundled calendars include FOMC statements from 2006 and Magnificent Seven earnings from 2010 or each issuer’s first public release.
+
+```python
+from datetime import date
+
+import nanuquant as nq
+import polars as pl
+
+# Synthetic returns for the sessions around Microsoft's January 2026 release.
+dates = pl.Series([date(2026, 1, day) for day in (27, 28, 29)])
+returns = pl.Series([0.002, -0.004, 0.01])
+benchmark = pl.Series([0.001, -0.002, 0.004])
+
+rows = nq.event_study(
+    returns, dates, nq.earnings_calendar(symbols="MSFT"),
+    benchmark=benchmark, before=1, after=0,
+)
+# The Jan 28 after-close release matches the Jan 29 observation at offset 0.
+```
+
+Use `nq.fomc_calendar()` for policy statements. The bundled snapshot works offline. Once the nightly feed is published, `nq.fetch_event_calendar()` loads the shared snapshot for both libraries. [Event calendar API](docs/api/core.md#event-calendars)
+
 ### Polars Namespace Integration
 
 ```python
@@ -248,6 +272,7 @@ if arch.has_arch_effects:
 | **Distribution** | `skewness`, `kurtosis`, `jarque_bera`, `shapiro_wilk`, `outlier_win_ratio`, `outlier_loss_ratio`, `expected_return`, `geometric_mean`, `summary_stats` |
 | **Rolling** | `rolling_volatility`, `rolling_sharpe`, `rolling_sortino`, `rolling_beta`, `rolling_greeks` |
 | **Periods** | `monthly_returns`, `quarterly_returns`, `weekly_returns`, `yearly_returns`, `period_stats`, `trailing_returns` (MTD, YTD, 3M to 10Y) |
+| **Event studies** | `event_study`, `fomc_calendar`, `earnings_calendar` |
 
 ### Advanced Trading
 

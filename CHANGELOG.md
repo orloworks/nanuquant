@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-21
+
+### Added
+
+- Classical seasonal adjustment and trend with additive and multiplicative models,
+  explicit periods, and date-based period inference.
+- Sample-standard-deviation winsorization that preserves row alignment.
+- Exponentially weighted, annualized sample volatility for price returns and spread changes.
+- Benchmark-relative event studies with cumulative abnormal returns and observation windows.
+  Calendar events retain source and issuer metadata. After-close events match the next session.
+- Bundled FOMC statements from 2006 and Magnificent Seven earnings from 2010 or their first
+  public releases. The nightly GitHub workflow publishes a shared snapshot that both libraries
+  can fetch. The bundled snapshot works offline.
+
 ## [0.16.0] - 2026-12-19
 
 ### Removed

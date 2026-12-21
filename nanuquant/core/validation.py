@@ -25,6 +25,7 @@ cast to Float64 during calculations via `to_float_series()` in utils.py.
 from __future__ import annotations
 
 import math
+from datetime import date
 
 import polars as pl
 
@@ -290,3 +291,19 @@ def _numeric_or_raise(data: pl.Series) -> pl.Series:
     if not data.dtype.is_float() and not data.dtype.is_integer():
         raise TypeError(f"Expected numeric dtype, got {data.dtype}")
     return data
+
+
+def _calendar_days(dates: pl.Series, length: int) -> list[date]:
+    if len(dates) != length:
+        raise ValueError("dates must have the same length as the values")
+    if dates.is_empty() and dates.dtype == pl.Null:
+        return []
+    if isinstance(dates.dtype, pl.Datetime):
+        if dates.dtype.time_zone is not None:
+            dates = dates.dt.convert_time_zone("UTC")
+        dates = dates.dt.date()
+    if dates.dtype != pl.Date or dates.null_count() or not dates.is_sorted():
+        raise ValueError("dates must be sorted, non-null calendar dates or datetimes")
+    if dates.n_unique() != length:
+        raise ValueError("dates must contain one observation per calendar day")
+    return dates.to_list()

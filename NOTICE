@@ -1,0 +1,10 @@
+NanuQuant includes implementations adapted from gs-quant.
+Copyright 2018-2019 Goldman Sachs.
+Licensed under the Apache License, Version 2.0. See LICENSE-gs-quant.
+
+Source: https://github.com/goldmansachs/gs-quant/tree/3c41af62822a5aea08e9ccb6c6fa04306d3ee165/gs_quant/timeseries
+- technicals.py (seasonal decomposition and exponential volatility)
+- statistics.py (winsorize and exponential standard deviation)
+- event_study.py and _event_study/ (explicit-date observation windows)
+
+The implementations were rewritten for NanuQuant's data types and APIs.

@@ -26,6 +26,19 @@ from nanuquant.core.distribution import (
     remove_outliers_iqr,
     shapiro_wilk,
     skewness,
+    winsorize,
+)
+from nanuquant.core.event_calendars import (
+    CalendarEvent,
+    EventCalendar,
+    earnings_calendar,
+    fetch_event_calendar,
+    fomc_calendar,
+)
+from nanuquant.core.event_study import event_study
+from nanuquant.core.exponential_volatility import (
+    exponential_spread_volatility,
+    exponential_volatility,
 )
 from nanuquant.core.performance import (
     benchmark_correlation,
@@ -88,6 +101,7 @@ from nanuquant.core.rolling import (
     rolling_win_rate,
     worst_periods,
 )
+from nanuquant.core.seasonality import seasonally_adjusted, trend
 from nanuquant.core.timeseries import (
     cumulative_returns,
     drawdown_details,
@@ -118,6 +132,17 @@ from nanuquant.core.validation import (
 )
 
 __all__ = [
+    "CalendarEvent",
+    "EventCalendar",
+    "earnings_calendar",
+    "fomc_calendar",
+    "fetch_event_calendar",
+    "event_study",
+    "exponential_spread_volatility",
+    "exponential_volatility",
+    "seasonally_adjusted",
+    "trend",
+    "winsorize",
     # Returns
     "excess_returns",
     "comp",

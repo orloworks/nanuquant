@@ -377,6 +377,230 @@ Checks whether `monte_carlo` bands were honest about what followed. Missing valu
 
 Calibrated bands give PIT values near uniform: `mean_pit` near 0.5, coverage near 0.5 and 0.9. A `mean_pit` well below 0.5 says the simulation was too optimistic for what followed; coverage below nominal says the bands were too narrow (a regime change, or a block length too short to carry volatility clustering). There is no p-value: when `step < test` the test slices overlap and the PIT values are dependent. An automatic block length needs `train >= 11`.
 
+### Offline scenario exploration
+
+The [source experiment](../../experiments/README.md) replays a saved batch of
+model proposals under the same candidate and displacement limits as bounded
+search. It records the original series, fingerprint, orders, explanations
+and verified daily and holding-period changes. It runs outside the package.
+
+### counterexample_search
+
+Find a later placement of one return that keeps the 24 daily metrics within
+replay tolerance and strictly increases the longest underwater spell.
+
+```python
+import nanuquant as nq
+import polars as pl
+
+returns = pl.Series([-0.001, 0.0011] * 12 + [-0.03, 0.032] + [0.0011, -0.001] * 113)
+result = nq.counterexample_search(returns, horizons=[10], max_candidates=200)
+assert result.move == (25, 225)
+assert result.attempts == result.accepted == 200
+assert result.eligible == 226 and not result.complete
+assert result.comparison.after.longest_underwater == 201
+assert nq.path_sensitivity(returns, result.order, horizons=[10]) == result.comparison
+```
+
+`counterexample_search(returns, *, horizons, max_candidates, move_index=None, confidence=0.95)`
+returns a `CounterexampleResult`. Supply a positive integer budget, distinct
+valid horizons and returns meeting the [replay requirements](#path_sensitivity).
+The default source is the earliest largest positive return. Set `move_index`
+to choose any zero-based source. Try each later final index in ascending order,
+preserving all other relative positions. The earliest destination wins ties.
+The horizons and confidence describe the winner only.
+
+The result records `move_index`, `max_candidates`, the number of `eligible`
+destinations, `attempts` and `accepted`. Every matching daily profile counts
+as accepted, including shorter or equal underwater spells. `complete` means
+all later destinations for this source were tried.
+
+- `found` returns the best improvement tried, even when coverage is partial.
+  Inspect `move` (source, destination), `order` and the full replay in `comparison`.
+- `budget_exhausted` means no improvement yet and more destinations remain.
+- `no_match` means no improvement across all later destinations for this
+  source, including when the source was already last.
+
+Without a winner, `move`, `order` and `comparison` are `None`.
+
+### sharpe_decision
+
+Compare annualized Sharpe to a finite threshold without rounding the ratio.
+The default rule is strictly positive Sharpe. For example, a single nonzero
+return in 252 observations gives a Sharpe of exactly 1 when the return is positive.
+
+```python
+import nanuquant as nq
+import polars as pl
+
+unit = pl.Series([0.0] * 251 + [1 / 32])
+strict = nq.sharpe_decision(unit, threshold=1)
+inclusive = nq.sharpe_decision(unit, threshold=1, comparison="gte")
+assert strict.relation == 0 and strict.passed is False
+assert inclusive.passed is True
+```
+
+`sharpe_decision(returns, *, threshold=0.0, comparison="gt")` requires a
+Polars Series with at least two finite observations. Gaps and infinities
+are errors. Returns are converted to binary64. The [comparison](../mathematics.md#exact-sharpe-decisions)
+uses the exact values after conversion. It assumes zero risk-free rate,
+252 periods per year and sample variance, regardless of global settings.
+The existing `sharpe` calculation and reports keep their current settings.
+
+| `SharpeDecision` field | Meaning |
+| --- | --- |
+| `relation` | −1 below the cutoff, 0 equal, 1 above |
+| `passed` | `"gt"` accepts 1. `"gte"` accepts 0 and 1. |
+| `reason` | `"zero_variance"` for constant returns, with `relation` and `passed` both `None`. Otherwise `None`. |
+| `observations`, `threshold`, `comparison` | Sample size and requested rule |
+| `risk_free_rate`, `periods_per_year`, `ddof` | Fixed values 0, 252 and 1 |
+| `method` | `exact_sum` for zero, `exact_moments` for other thresholds, `constant` for zero variance |
+
+### oos_sharpe_decisions
+
+Pass a nonempty iterable of raw out-of-sample return series. The same
+keyword-only `threshold` and `comparison` apply to every window. A malformed
+window raises an error. Constant windows are undefined and stay in the
+denominator. The returned `OosSharpeDecisions` includes the individual
+`decisions` in input order, `total`, `passed_count`, `undefined_count` and
+`consistency = passed_count / total`.
+
+```python
+balanced = pl.Series(([-0.01] * 3 + [0.01] * 3) * 22)
+windows = [balanced, unit, -unit, pl.Series([0.0, 0.0])]
+counts = nq.oos_sharpe_decisions(windows)
+assert (counts.passed_count, counts.undefined_count, counts.consistency) == (1, 1, 0.25)
+assert nq.oos_sharpe_decisions(windows, comparison="gte").passed_count == 2
+```
+
+`oos_aggregate` still summarizes precomputed Sharpe ratios. Use the raw
+windows when rounding might change the pass count.
+
+### reverse_stress_test
+
+Find every mixture of two return histories whose expected shortfall (ES)
+meets or exceeds a loss budget. A weight of 0 uses only the baseline. A
+weight of 1 uses only the stress history.
+
+```python
+import nanuquant as nq
+import polars as pl
+
+result = nq.reverse_stress_test(
+    pl.Series([-0.04]), pl.Series([-0.10] + [0.0] * 24),
+    horizon=1, loss_budget=0.085, confidence=0.95,
+)
+assert result.interval is not None
+print([round(100 * w, 2) for w in result.interval])  # [93.75, 99.31]
+```
+
+The two histories have ES of 4% and about 8%. Only an interior range of
+mixtures reaches 8.5%. The worst 5% can include both the 10% shock and
+some 4% losses. A mixture weight describes a hypothetical allocation of
+scenario mass. It does not estimate how often a crisis occurs.
+
+Pass two chronological Polars series of simple returns. Use a positive
+integer `horizon`, finite nonnegative `loss_budget` and `confidence` strictly
+between 0 and 1 (default 0.95). Form windows separately using the
+[horizon rules](#horizon_risk). Each history needs a complete window.
+Distribute each history's weight equally across its complete windows.
+
+| `ReverseStressResult` field | Meaning |
+| --- | --- |
+| `horizon`, `loss_budget`, `confidence` | Inputs in observations and decimal fractions |
+| `baseline_windows`, `stress_windows`, `baseline_skipped`, `stress_skipped` | Complete and skipped overlapping windows in each history |
+| `baseline_es`, `stress_es` | ES of each history alone, positive for losses |
+| `interval`, `first_weight` | Closed bounds and lower bound. Both are `None` if no weight qualifies. `(0.0, 1.0)` covers all weights. |
+| `offsets`, `offset_range` | Optional `StressOffset` rows and min/max of their available first weights. The range is `None` if there are none. |
+
+Set `offsets=True` to try each non-overlapping alignment. Row `i` uses
+original starts `i, i + horizon, …` in both histories, preserving gaps.
+Each row has separate counts, ES values and bounds. If either history has
+no complete window at this offset, `reason` is `"no_complete_windows"` and
+estimates are `None`. A valid row with no qualifying weight has `reason=None`.
+The range measures sensitivity to window placement. Check sample sizes
+before interpreting it. [Boundary calculations](../mathematics.md#reverse-stress)
+use the represented inputs before rounding the results for display.
+
+### horizon_risk
+
+Estimate the average loss in the worst fraction of overlapping holding periods.
+
+```python
+import nanuquant as nq
+import polars as pl
+
+returns = pl.Series([0.01, None, -0.25, 0.125, -0.125])
+two, daily = nq.horizon_risk(returns, horizons=[2, 1], confidence=0.95)
+assert (two.valid_windows, two.skipped_windows) == (2, 2)
+assert (two.worst_start, two.worst_end) == (2, 4)
+assert two.expected_shortfall == 0.15625
+```
+
+The result is a tuple of `HorizonRisk` records in caller order. Request distinct
+positive observation counts. Confidence defaults to 0.95 and must lie strictly
+between 0 and 1. Null and NaN invalidate every window they touch without
+shifting positions. A return of −1 means total loss for that window. Infinities,
+values below −1 and unrepresentable products raise `MetricsError`. If any
+requested horizon has no complete window, the call raises `InsufficientDataError`.
+
+| Fields | Meaning |
+| --- | --- |
+| `horizon`, `confidence` | Holding period and tail confidence for this row |
+| `valid_windows`, `skipped_windows` | Included windows and windows crossing gaps |
+| `expected_shortfall`, `cutoff_loss` | Mean tail loss and least severe included loss |
+| `tail_mass`, `tail_count` | Target probability and equivalent number of complete windows, including fractional weight |
+| `worst_loss`, `worst_start`, `worst_end` | Largest loss and earliest zero-based half-open bounds in the supplied series |
+
+Losses are decimal fractions. Positive values mean losses and an all-gain tail
+has negative ES. See [holding-period losses](../mathematics.md#holding-period-losses)
+for the weighting rule. Daily `cvar` keeps its existing definition.
+
+### path_sensitivity
+
+Replay one hypothetical ordering of the same daily observations. A delayed
+rebound can leave every headline metric within tolerance while changing how
+long capital stays underwater.
+
+```python
+import nanuquant as nq
+import polars as pl
+
+returns = pl.Series([-0.001, 0.0011] * 12 + [-0.03, 0.032] + [0.0011, -0.001] * 113)
+order = list(range(len(returns)))
+order.insert(225, order.pop(25))
+result = nq.path_sensitivity(returns, order, horizons=[10])
+assert round(result.before.horizons[0].expected_shortfall * 100, 6) == 0.189580
+assert round(result.after.horizons[0].expected_shortfall * 100, 6) == 2.340942
+assert result.changed_metrics == ()
+assert result.before.deepest.recovery_periods == 1
+assert result.after.deepest.recovery_periods == 201
+```
+
+`order` must contain each zero-based position exactly once. Replay position
+`j` takes `returns[order[j]]`. Neither input changes. Supply a numeric Polars
+Series of at least four finite simple returns above −1, with no missing rows.
+Use 252 periods per year, zero risk-free rate, sample deviation and 95% VaR
+confidence. Incompatible settings, unresolvable wealth or a nonfinite metric
+raise `MetricsError`. For example, an all-gain path has an infinite profit
+factor. Use `drawdown_details` for episode analysis in that case.
+
+The returned `PathSensitivity` contains `before` and `after` summaries. Each
+has an ordered `metrics` dictionary, `longest_underwater` in observations and
+`deepest`, a `PathEpisode` when a drawdown exists. Its fields are `peak_index`,
+`trough_index`, `recovery_index`, `recovery_periods`, `open` and signed `depth`.
+Indices refer to the respective path. A peak at inception has index `None`.
+An open episode has no recovery index or duration. See the
+[recovery conventions](../mathematics.md#path-replay) for ties and equality.
+
+The `horizons` tuple is empty unless requested. Optional `confidence` applies
+only to these rows. Window positions refer to the respective path.
+
+`deltas` contains every daily after-minus-before difference. `changed_metrics`
+lists keys in profile order where the absolute difference exceeds
+`1e-12 + 1e-9 * abs(before)`. The result describes the supplied scenario.
+It assigns no likelihood to that ordering.
+
 ### slice_growth_bootstrap, path_permutation_drawdown
 
 ```python

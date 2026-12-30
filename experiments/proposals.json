@@ -1,0 +1,14 @@
+{
+  "model": "Codex",
+  "returns_sha256": "da88df702c2cd82c8a0fef2191b03afabed2e7c43d87de99e9b2feb47b1581ce",
+  "proposals": [
+    {
+      "order": [0, 1, 2, 4, 5, 3, 6, 7],
+      "rationale": "Delay the rebound by two sessions. The small gain before the next loss may keep the trough at the same depth."
+    },
+    {
+      "order": [0, 1, 3, 2, 4, 5, 6, 7],
+      "rationale": "Put the rebound just before the loss. The new peak may stay unrecovered through the end of the sample."
+    }
+  ]
+}

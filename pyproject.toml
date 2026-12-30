@@ -82,6 +82,7 @@ include = [
     "docs/",
     "benchmarks/",
     "scripts/refresh_event_calendars.py",
+    "experiments/",
     "LICENSE",
     "LICENSE-gs-quant",
     "NOTICE",

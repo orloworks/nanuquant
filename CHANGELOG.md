@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Added a [source-only scenario experiment](experiments/README.md) to verify
+  model proposals against bounded search with the same movement limits.
+- `counterexample_search` delays one return within a candidate budget to
+  find longer underwater spells with unchanged daily metrics. It returns
+  the search counts, winning permutation and verified replay.
+- `sharpe_decision` compares annualized zero-rate Sharpe to a finite cutoff
+  using exact binary64 inputs. `oos_sharpe_decisions` counts passing and
+  undefined windows from their original returns.
+- `reverse_stress_test(baseline, stress, horizon=10, loss_budget=0.05)`
+  finds the full interval of mixture weights where expected shortfall
+  reaches the budget. Set `offsets=True` to check non-overlapping windows.
+- `horizon_risk(returns, horizons=[1, 5, 10, 21])` computes empirical expected
+  shortfall with fractional cutoff weights and original window positions.
+  Pass `horizons` to `path_sensitivity` for the same rows before and after replay.
+- `path_sensitivity(returns, order)` compares the 24 daily metrics, deepest
+  drawdown and longest underwater run before and after a supplied reordering.
+
 ## [0.17.0] - 2026-12-21
 
 ### Added

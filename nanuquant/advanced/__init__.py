@@ -1,5 +1,13 @@
 """Advanced metrics modules."""
 
+from nanuquant.advanced.decisions import (
+    OosSharpeDecisions,
+    SharpeDecision,
+    oos_sharpe_decisions,
+    sharpe_decision,
+)
+from nanuquant.advanced.horizon import HorizonRisk, horizon_risk
+from nanuquant.advanced.paths import PathEpisode, PathSensitivity, PathSummary, path_sensitivity
 from nanuquant.advanced.resampling import (
     MeanDifferenceResult,
     MonteCarloCalibration,
@@ -20,6 +28,8 @@ from nanuquant.advanced.resampling import (
     slice_growth_bootstrap,
     spa_test,
 )
+from nanuquant.advanced.search import CounterexampleResult, counterexample_search
+from nanuquant.advanced.stress import ReverseStressResult, StressOffset, reverse_stress_test
 from nanuquant.advanced.trades import (
     adjusted_sortino,
     cpc_index,
@@ -53,7 +63,21 @@ __all__ = [
     "MonteCarloCalibration",
     "MonteCarloResult",
     "OptimalBlockLength",
+    "SharpeDecision",
+    "sharpe_decision",
+    "OosSharpeDecisions",
+    "oos_sharpe_decisions",
+    "CounterexampleResult",
+    "counterexample_search",
+    "HorizonRisk",
+    "horizon_risk",
+    "ReverseStressResult",
+    "StressOffset",
+    "reverse_stress_test",
+    "PathEpisode",
     "PathPermutationResult",
+    "PathSensitivity",
+    "PathSummary",
     "RealityCheckResult",
     "RomanoWolfResult",
     "SliceBootstrapResult",
@@ -63,6 +87,7 @@ __all__ = [
     "monte_carlo_calibration",
     "optimal_block_length",
     "path_permutation_drawdown",
+    "path_sensitivity",
     "reality_check",
     "romano_wolf",
     "slice_growth_bootstrap",

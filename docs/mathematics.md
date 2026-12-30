@@ -315,6 +315,99 @@ With the uncorrected $S = g_1$ and $K = g_2$. Under null hypothesis of normality
 
 ---
 
+## Holding-period losses
+
+For horizon `h`, compound each overlapping block from its original start.
+For one observation use `L = -r` directly to retain tiny returns. Otherwise
+use `L = 1 - product(1 + r)` in chronological order. Skip incomplete blocks.
+A zero gross factor forces complete loss in an otherwise complete block.
+
+With `m` valid windows and confidence `c`, the effective tail count is
+`m × (1 − c)`. Rank losses from largest to smallest. Include the losses
+strictly above the cutoff, then use just enough of the cutoff group to fill
+the tail. Split that fraction proportionally to each tied scenario's weight.
+Divide the included weighted loss by the included mass. With 243 windows at
+95% confidence the result averages 12 full losses and 15% of the next.
+If the count is less than one, ES equals the worst loss.
+
+A single shock can affect many overlapping windows. Interpret the count as
+weight in the empirical tail. It does not measure independent events.
+
+## Exact Sharpe decisions
+
+For `n ≥ 2`, let `S = sum(r)`, `Q = sum(r²)` and `D = nQ − S²`.
+At zero risk-free rate the mean is `S/n` and the sample variance is
+`D / (n(n−1))`. Constant observations have zero variance and no defined
+Sharpe. For positive variance, annualized Sharpe has the sign of `S` and
+its square is `252(n−1)S² / (nD)`.
+
+At threshold zero, summing the returns suffices. Otherwise compare signs
+first. For matching nonzero signs, compare `252(n−1)S²` with `nDt²` for
+threshold `t`. Reverse the result when both signs are negative. The
+implementation expresses each finite binary64 return in units of
+`2⁻¹⁰⁷⁴` and uses integer arithmetic throughout. This common scale cancels
+between `S²` and `D`. The threshold retains its exact rational value.
+
+For 251 zeros and one return of 1/32, `D = 251/1024` and the ratio is
+exactly 1. Computing a floating-point standard deviation and then dividing
+can round below 1. The exact decision accepts the inclusive rule at 1 and
+rejects the strict rule.
+
+## Reverse stress
+
+Let `q = 1 − confidence`. Assign probability `(1 − w)/m` to each of the
+`m` complete baseline losses and `w/n` to each of the `n` complete stress
+losses. At a cutoff `t`, let `A(t)` and `B(t)` be the two sample means
+of `max(loss − t, 0)`. Then
+
+```text
+ES(w) = min_t [t + ((1 − w) A(t) + w B(t)) / q].
+```
+
+At a minimizing cutoff, at most `q` mass lies strictly above it and at
+least `q` lies at or above it. This fills the tail with the appropriate
+fraction of the tied group. It suffices to check the distinct observed
+losses. For ES to reach the budget, every expression inside the minimum
+must reach it. Each imposes a linear inequality on `w`. Intersecting
+these with `[0, 1]` gives a closed interval, a single point or the empty
+set. Checking only the endpoints can miss an interior interval.
+
+After sorting, a descending scan maintains the sums and counts strictly
+above each loss. The scan compares exact integer ratios for the binary64
+window losses, confidence and budget. Interval boundaries are rounded to
+binary64 only for output. The separate ES summaries use the usual
+holding-period calculation. At a rounding boundary, the displayed figures
+alone may be insufficient to reproduce the decision.
+
+## Path replay
+
+For each ordering, set starting wealth to 1 and compound simple returns in
+order. At index `i`, divide wealth by the highest wealth through `i`, including
+starting capital, then subtract 1. The deepest episode uses the first minimum
+of this signed drawdown and the latest peak preceding that trough. A return to
+the peak counts as recovery, including exact equality. The recovery duration
+is the recovery index minus the trough index.
+
+The longest underwater run counts consecutive negative drawdowns, including
+an unfinished run through the last observation. It can belong to a shallower
+episode. For example, `[0.125, -0.5, 1, -0.125, 0, 0]` recovers its deepest
+loss in one period and ends three periods underwater.
+
+### Bounded counterexample search
+
+For a source at index `i` and budget `B`, examine final positions from
+`i + 1` through `min(i + B, n - 1)`. Keep the remaining observations in
+their original relative order. A candidate must satisfy
+`abs(after - before) <= 1e-12 + 1e-9 * abs(before)` for each of the 24
+daily metrics. Maximum drawdown is checked first. Passing it alone is
+insufficient because a small change in depth can affect the Calmar ratio.
+
+Choose the longest underwater run among accepted candidates, breaking
+ties by earliest destination. Return a witness only if the duration
+strictly exceeds the original. Recompute the winning order with the
+[replay API](api/advanced.md#path_sensitivity) to check the duration and
+report holding-period losses. The result applies only to the moves tried.
+
 ## Advanced Trading Metrics
 
 ### System Quality Number (SQN)

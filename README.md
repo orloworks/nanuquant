@@ -26,7 +26,7 @@ NanuQuant is a drop-in replacement for the QuantStats `stats` API, built nativel
 
 Need it outside Python? [**nanuquant-ts**](https://github.com/orloworks/nanuquant-ts) is the TypeScript port ([npm](https://www.npmjs.com/package/nanuquant-ts): `npm install nanuquant-ts`): zero dependencies, the same numbers, and it runs anywhere JavaScript does: Node 18+, Bun, Deno, browsers and Cloudflare Workers.
 
-[**NanuQuant Blood**](https://github.com/orloworks/nanuquant-blood) offers an experimental Linux x86-64 build that keeps the Python API and runs eligible calculations in native Blood. The `blood.4` build adds `report24` to compute 24 metrics together using a pre-alpha compiler.
+[**NanuQuant Blood**](https://github.com/orloworks/nanuquant-blood#install) computes 24 metrics in one `report24` call using native Blood on Linux x86-64 (Python 3.10+, glibc 2.36+). This optional package uses a pre-alpha compiler. Install [nanuquant-blood on PyPI](https://pypi.org/project/nanuquant-blood/) alongside `nanuquant` with `python -m pip install nanuquant-blood`, then use `import nanuquant_blood as nq`.
 
 ### Performance: ~30x Median Speedup Over QuantStats
 

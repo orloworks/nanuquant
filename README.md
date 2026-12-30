@@ -28,6 +28,15 @@ Need it outside Python? [**nanuquant-ts**](https://github.com/orloworks/nanuquan
 
 [**NanuQuant Blood**](https://github.com/orloworks/nanuquant-blood#install) computes 24 metrics in one `report24` call using native Blood on Linux x86-64 (Python 3.10+, glibc 2.36+). This optional package uses a pre-alpha compiler. Install [nanuquant-blood on PyPI](https://pypi.org/project/nanuquant-blood/) alongside `nanuquant` with `python -m pip install nanuquant-blood`, then use `import nanuquant_blood as nq`.
 
+**[Strategy-aware replay](docs/api/advanced.md#strategy-aware-replay)** runs the trading
+  algorithm again after execution changes. Compare its decisions with the
+  original ones under the same delay, trading fees and partial fills.
+
+**[Strategy Fragility Report](docs/api/advanced.md#strategy-fragility-report)** ·
+Pass net strategy returns and fills or signed positions at each bar to
+`nq.strategy_fragility_report`. Estimate how much additional execution cost
+would erase a gain and replay a one-bar delay with fresh turnover and borrow.
+
 ### Performance: ~30x Median Speedup Over QuantStats
 
 Benchmarked on 24 metrics on real market data (SPY, 8,298 observations):

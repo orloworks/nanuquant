@@ -10,6 +10,8 @@ Module: `nanuquant.advanced.trades`
 
 ## Table of Contents
 
+- [Strategy-aware replay](#strategy-aware-replay)
+- [Strategy Fragility Report](#strategy-fragility-report)
 - [Exposure Metrics](#exposure-metrics)
 - [Return Adjustments](#return-adjustments)
 - [Quality Metrics](#quality-metrics)
@@ -18,6 +20,176 @@ Module: `nanuquant.advanced.trades`
 - [Resampling](#resampling)
 
 ---
+
+## Strategy-aware replay
+
+`nq.strategy_replay` reruns your algorithm after an execution change. Use it
+when the next order depends on fills, exposure, equity, drawdown or strategy
+memory. For a precomputed schedule or observed account returns, use the
+[Strategy Fragility Report](#strategy-fragility-report).
+
+```python
+import polars as pl
+import nanuquant as nq
+
+def make_strategy():
+    stopped = False
+
+    def decide(state: nq.ReplayState):
+        nonlocal stopped
+        stopped |= state.drawdown <= -0.04
+        return [0.0, 0.0] if stopped else [0.5, -0.5]
+
+    return decide
+
+moves = pl.DataFrame({
+    "A": [-0.06, 0.08, 0.02, -0.01, 0.04],
+    "B": [0.04, -0.04, -0.02, 0.03, 0.02],
+})
+result = nq.strategy_replay(
+    moves, make_strategy, horizons=[1, 2], initial_equity=1000, trace=True,
+    scenarios=[
+        nq.ExecutionScenario("late", delay_bars=1),
+        nq.ExecutionScenario("thin", fill_fraction=0.5, extra_cost_bps=2),
+    ],
+)
+late = result.scenarios[0]
+print(late.fixed.total_return, late.replayed.risk.total_return, late.first_changed_bar)
+```
+
+The baseline loses 5% in the first bar and stops. The late run starts flat,
+misses that loss and continues trading. The first decision change is at
+index 1. A new factory invocation gives each path separate private memory.
+Keep all mutable strategy state inside the factory. The callback is synchronous.
+
+### Bar timing and units
+
+1. Supply one row of simple asset returns per bar, in chronological order.
+   Columns define asset order. Horizons count bars. Defaults are 95% confidence,
+   unit equity and zero fees and borrow. The baseline starts flat.
+2. At each open `ReplayState` holds the zero-based `bar`, `equity`,
+   `peak_equity`, signed `drawdown`, drifted `weights` and `previous`
+   (the last completed `ReplayBar`, initially `None`). Read prices through
+   `previous.asset_returns`. Keep external features aligned to what was
+   available at that decision.
+3. Return signed target weights as a sequence, one-dimensional NumPy array
+   or Polars Series. A zero vector requests liquidation. `None` submits
+   nothing. Any older order due now still executes. The delay counts bars
+   from decision to execution. The default scenario delays one bar.
+   Pass `scenarios=[]` for the baseline alone.
+4. At execution, each leg fills `fill_fraction` of the difference between
+   the due target and the drifted holding. Use a scalar in [0, 1] or a
+   DataFrame matching the market shape and column order, indexed by **fill
+   bar**. Unfilled amounts expire. Charge `cost_bps + extra_cost_bps` on
+   actual absolute traded notional and `short_borrow_bps_per_bar` on the
+   resulting short magnitude. Never normalize signed exposure. The current
+   market move then updates NAV and the next bar's weights. Cash earns zero.
+   No forced exit or orders beyond the sample are executed.
+
+### Reading a run
+
+Each scenario reports the risk of the original submissions under the stress
+(`fixed`) and the strategy rerun (`replayed`). `changed_decisions` and
+`first_changed_bar` compare submissions at decision time, including any
+change between no order and a target. `feedback_return_delta` subtracts the
+fixed compounded return from the rerun's. A hypothetical ruin stops that
+path at `risk.ruin_bar` and leaves its full-path statistics and the delta
+unavailable. Baseline ruin raises an error because later control decisions
+would be missing.
+
+The baseline and reruns expose `positions`, `net_returns`, `traded_notional`,
+`total_traded_notional` and `risk`. Use `trace=True` to retain `bars`. The
+trace separates each submitted `target` from `due_target` and its `source_bar`.
+Signed `fills`, post-fill `held`, execution and borrow costs are fractions of
+opening NAV. Equity is the closing account value. The default omits the log
+while keeping the previous bar available to the strategy.
+
+## Strategy Fragility Report
+
+`nq.strategy_fragility_report` evaluates one chronological trading strategy. Use
+one row per bar, from intraday to daily or slower. All returns are decimal
+simple returns. Use consistent intervals and align the data before calling.
+The report keeps zero-return and flat bars. It rejects gaps, nonfinite values
+and baseline insolvency.
+
+### From a trading ledger
+
+Pass after-cost NAV returns and the **sum of absolute fill values divided by
+opening NAV** for each bar. Count entry and exit separately, even if the
+strategy finishes the bar flat. A $50,000 buy and a $50,000 sell on $100,000
+of opening equity give 1.0. Include any existing fees, financing and borrow
+in the net series once.
+
+```python
+import polars as pl
+import nanuquant as nq
+
+net = pl.Series([0.002, -0.001, 0.002, 0.0, -0.002])
+fills = pl.Series([2.0, 3.0, 1.0, 4.0, 0.0])
+report = nq.strategy_fragility_report(
+    net, horizons=[1, 2], traded_notional=fills, extra_cost_bps=2,
+)
+print(report.trading.break_even_extra_bps, report.trading.at_extra_cost.total_return)
+```
+
+For a daily mark-to-market history, use the aligned `.returns` from
+`nq.trades_to_returns(..., aggregation="equity", prices=..., initial_capital=...)`.
+Check the initial NAV convention and include any missing financing. Individual
+overlapping trade returns cannot be compounded as account returns.
+Omitting turnover leaves `trading` unavailable. Net returns alone leave
+`positions` and `delayed` unavailable.
+
+### From a long/short algorithm
+
+```python
+targets = pl.DataFrame({"A": [1.0, -1.0, 0.0, 0.5], "B": [-1.0, 1.0, 0.0, -0.5]})
+moves = pl.DataFrame({"A": [0.02, 0.015, -0.03, 0.01], "B": [0.01, 0.01, 0.02, -0.01]})
+book = nq.StrategyPositions(targets, moves, cost_bps=5, short_borrow_bps_per_bar=0.1)
+report = nq.strategy_fragility_report(
+    book, horizons=[1, 3], confidence=0.95, remove_best=1,
+    stress_returns=pl.Series([-0.08, 0.01, -0.05, 0.02]), loss_budget=0.04,
+)
+print(report.positions, report.baseline.total_return, report.delayed.total_return)
+```
+
+Use the same asset columns in identical order. Row `t` holds the signed
+fraction of opening NAV **already effective for** return `t`. Shift close-based
+signals to their first executable bar. A +1/−1 pair has gross exposure 2
+and net exposure 0. Targets are never normalized. Repeated targets rebalance
+after drift. Supply realized NAV and fills for trades within a bar.
+
+- The book starts flat, pays for initial entry and has no forced final exit.
+  Each bar trades the absolute difference from the prior risky holdings
+  marked to market and divided by current NAV. A direct +1 to −1 reversal
+  with no drift trades 2. Fees use full traded notional. Short carry uses
+  positive short exposure per bar. Idle cash earns zero.
+- `net_returns` is the modeled or supplied baseline. `positions` counts
+  active bars, simultaneous long/short bars and direct per-asset flips.
+  Long and short contributions are signed sums of each bar's P&L divided by
+  that bar's opening NAV. Subtract summed fees and borrow to reconcile the
+  arithmetic sum of returns. `baseline.total_return` compounds them.
+- `delayed` starts flat and applies the prior target to each current bar.
+  The last target falls outside the sample. Turnover, fees and borrow are
+  recomputed. Signals and market prices stay fixed.
+- `trading.at_extra_cost` subtracts `extra_cost_bps / 10000` times each bar's
+  fixed turnover (default 1 bp). `break_even_extra_bps` estimates the added
+  rate that erases the compounded gain. It is zero for a nonprofitable book
+  with turnover and `None` for zero turnover.
+- `best_bars` ranks up to `remove_best` positive bars (default 1), earliest
+  first on ties. `without_best` sets those net returns to zero in place.
+  Each scenario includes the deepest drawdown, longest underwater run and
+  overlapping horizon losses with expected shortfall. All indices start
+  at zero. A hypothetical loss of 100% or more sets `ruin_bar` and leaves
+  full-path statistics unavailable.
+- Pass `stress_returns` and `loss_budget` together to get `reverse_stress`
+  intervals at every horizon. Use another net strategy path at the same
+  frequency. The interval gives the hypothetical stress weight meeting
+  the ES budget. It is independent of the execution scenarios.
+- For daily histories only, set `daily_search_budget=5` to try delaying
+  the first recovery of a longest underwater stretch by up to five slots.
+  If the full budget does not fit, the search uses the largest gain. This
+  checks reordered P&L against the 24 default daily metrics and requires a
+  finite daily profile. Inspect `daily_search.status` and `comparison`.
 
 ## Exposure Metrics
 

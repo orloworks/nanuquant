@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `strategy_replay` for strategies that react to their own equity,
+  trades and past market data. Compare reruns with fixed decisions under
+  delayed fills, leg-specific partial fills and higher execution costs.
+- Added `strategy_fragility_report` for signed, rebalanced strategies and
+  realized net returns. Test fill costs, execution delay, winning bars,
+  drawdown duration and historical loss budgets across horizons.
 - Added a [source-only scenario experiment](experiments/README.md) to verify
   model proposals against bounded search with the same movement limits.
 - `counterexample_search` delays one return within a candidate budget to

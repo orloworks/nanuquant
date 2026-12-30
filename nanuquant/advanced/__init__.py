@@ -6,6 +6,14 @@ from nanuquant.advanced.decisions import (
     oos_sharpe_decisions,
     sharpe_decision,
 )
+from nanuquant.advanced.fragility_report import (
+    FragilityScenario,
+    PositionSummary,
+    StrategyFragilityReport,
+    StrategyPositions,
+    TradingActivity,
+    strategy_fragility_report,
+)
 from nanuquant.advanced.horizon import HorizonRisk, horizon_risk
 from nanuquant.advanced.paths import PathEpisode, PathSensitivity, PathSummary, path_sensitivity
 from nanuquant.advanced.resampling import (
@@ -29,6 +37,15 @@ from nanuquant.advanced.resampling import (
     spa_test,
 )
 from nanuquant.advanced.search import CounterexampleResult, counterexample_search
+from nanuquant.advanced.strategy_replay import (
+    ExecutionScenario,
+    ReplayBar,
+    ReplayComparison,
+    ReplayRun,
+    ReplayState,
+    StrategyReplay,
+    strategy_replay,
+)
 from nanuquant.advanced.stress import ReverseStressResult, StressOffset, reverse_stress_test
 from nanuquant.advanced.trades import (
     adjusted_sortino,
@@ -67,6 +84,19 @@ __all__ = [
     "sharpe_decision",
     "OosSharpeDecisions",
     "oos_sharpe_decisions",
+    "ExecutionScenario",
+    "ReplayBar",
+    "ReplayComparison",
+    "ReplayRun",
+    "ReplayState",
+    "StrategyReplay",
+    "strategy_replay",
+    "FragilityScenario",
+    "PositionSummary",
+    "StrategyFragilityReport",
+    "StrategyPositions",
+    "TradingActivity",
+    "strategy_fragility_report",
     "CounterexampleResult",
     "counterexample_search",
     "HorizonRisk",
